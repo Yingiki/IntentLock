@@ -1,0 +1,35 @@
+# Secrets & Keypairs (NEVER commit!)
+.env
+.env.*
+!.env.example
+*keypair*.json
+guardian*.json
+*-wallet.json
+id.json
+
+# Node / Frontend / TS Agent
+node_modules/
+dist/
+build/
+.next/
+.vercel/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Rust / Cargo / Anchor
+target/
+**/*.rs.bk
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/*
+!.vscode/extensions.json

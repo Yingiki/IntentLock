@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "colosseum-copilot": {
+      "source": "ColosseumOrg/colosseum-copilot",
+      "commit": "d8bb9f9d71861f4fbced810dfb0e7f4876db3912",
+      "sourceType": "github",
+      "skillPath": "skills/colosseum-copilot/SKILL.md",
+      "computedHash": "4ee81d587259bdeb626b78f49689884790d6215bb24583093efad20688029dfb"
+    }
+  }
+}
