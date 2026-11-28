@@ -1,5 +1,5 @@
-// Capa de acceso al programa IntentLock: PDAs, lecturas y mapeo de errores.
-// Sin interfaz: la UI se decide aparte.
+// IntentLock program access layer: PDAs, reads and error mapping.
+// No UI here: rendering lives in the components.
 import { AnchorProvider, BN, Program, type Idl, type Wallet } from '@coral-xyz/anchor'
 import { Connection, Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js'
 import idlJson from './idl.json'
@@ -8,7 +8,7 @@ import { PROGRAM_ID, RPC_URL } from './config'
 export const idl = idlJson as Idl
 export const connection = new Connection(RPC_URL, 'confirmed')
 
-// ---------- PDAs (mismas seeds que programs/intentlock/src/lib.rs) ----------
+// ---------- PDAs (same seeds as programs/intentlock/src/lib.rs) ----------
 
 export const policyPda = (owner: PublicKey) =>
   PublicKey.findProgramAddressSync([Buffer.from('policy'), owner.toBuffer()], PROGRAM_ID)[0]
@@ -22,24 +22,24 @@ export const pendingPda = (policy: PublicKey, nonce: BN | number) =>
     PROGRAM_ID,
   )[0]
 
-// ---------- Cliente de Anchor ----------
+// ---------- Anchor client ----------
 
-/** Wallet de solo lectura: permite leer cuentas sin conectar Phantom. */
+/** Read-only wallet: lets us read accounts without connecting Phantom. */
 const readOnlyWallet: Wallet = {
   publicKey: Keypair.generate().publicKey,
   payer: Keypair.generate(),
   signTransaction: async <T extends Transaction | VersionedTransaction>(): Promise<T> => {
-    throw new Error('Solo lectura')
+    throw new Error('Read-only')
   },
   signAllTransactions: async <T extends Transaction | VersionedTransaction>(): Promise<T[]> => {
-    throw new Error('Solo lectura')
+    throw new Error('Read-only')
   },
 }
 
 export const getProgram = (wallet: Wallet = readOnlyWallet) =>
   new Program(idl, PROGRAM_ID, new AnchorProvider(connection, wallet, { commitment: 'confirmed' }))
 
-// ---------- Tipos de cuentas (IDL en camelCase) ----------
+// ---------- Account types (camelCase IDL) ----------
 
 export type VaultPolicy = {
   owner: PublicKey
@@ -65,7 +65,7 @@ export type PendingPayment = {
   bump: number
 }
 
-// ---------- Lecturas ----------
+// ---------- Reads ----------
 
 export async function fetchPolicy(owner: PublicKey): Promise<VaultPolicy | null> {
   const program = getProgram()
@@ -76,7 +76,7 @@ export async function fetchVaultLamports(owner: PublicKey): Promise<number> {
   return connection.getBalance(vaultPda(owner))
 }
 
-/** Cola de escrow: todas las PendingPayment de una política (spec §1). */
+/** Escrow queue: every PendingPayment for a policy (spec §1). */
 export async function fetchPending(owner: PublicKey) {
   const program = getProgram()
   const all = await program.account.pendingPayment.all([
@@ -85,7 +85,7 @@ export async function fetchPending(owner: PublicKey) {
   return all.map((a) => ({ address: a.publicKey, data: a.account as PendingPayment }))
 }
 
-// ---------- Textos (web/spec.md §2) ----------
+// ---------- Copy (web/spec.md §2) ----------
 
 export const REASONS: Record<number, { label: string; text: string }> = {
   0: { label: 'SAFE', text: "Payment aligns with user intent and passed Anchor hard-policy limits." },
@@ -109,7 +109,7 @@ export const REASONS: Record<number, { label: string; text: string }> = {
 
 export const confidencePct = (bps: number) => `${(bps / 100).toFixed(2)}%`
 
-/** Errores del programa, desde el IDL (6000 en adelante). */
+/** Program errors, taken from the IDL (6000 and up). */
 export const programErrors: Record<number, { name: string; msg: string }> = Object.fromEntries(
   (idl.errors ?? []).map((e) => [e.code, { name: e.name, msg: e.msg ?? e.name }]),
 )

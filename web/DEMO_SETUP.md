@@ -1,80 +1,79 @@
-# Cuenta de demo y decisiones de la web
+# Demo account and web decisions
 
-Este documento resume lo que se decidió y se preparó para la demo de IntentLock en `feat/web`, y lo que falta.
+This document summarizes what was decided and set up for the IntentLock demo on `feat/web`, and what is still pending.
 
-## Decisiones
+## Decisions
 
-Las tomamos a partir de lo que pidió la organización: **sin logins en la demo, basta con mostrar los casos de prueba**.
+They follow the organizers' request: **no logins in the demo, just show the test cases**.
 
-| Tema | Decisión |
+| Topic | Decision |
 | --- | --- |
-| Login | El jurado **no conecta Phantom**. La web lee una cuenta de demo fija en devnet. |
-| Casos de prueba | Los 3 casos (pago normal, bloqueo por tope, prompt injection) se ejecutan con **un botón cada uno**, que llama al agente (`POST /chat`). |
-| Pago retenido (caso 3) | Aprobar y Rechazar son botones que llaman al **relayer**, que firma con la llave del dueño de demo. |
-| Estilo | Estilo Solana: fondo oscuro con degradado de morado a celeste. |
-| Contrato legible | El programa en devnet es bytecode. Para que el jurado lo lea, Pascal sube el IDL on-chain (Playground → IDL → Upload, o `anchor idl init`). Así Solana Explorer decodifica cada instrucción. |
+| Login | Judges **do not connect Phantom**. The web reads a fixed demo account on devnet. |
+| Test cases | The 3 cases (legit payment, hard-cap block, prompt injection) each run with **one button** that calls the agent (`POST /chat`). |
+| Held payment (case 3) | Approve and Reject are buttons that call the **relayer**, which signs with the demo owner's key. |
+| Style | Solana look: dark background with a purple-to-cyan gradient. |
+| Readable contract | The devnet program is bytecode. So judges can read it, the IDL is uploaded on-chain (Playground → IDL → Upload, or `anchor idl init`), and Solana Explorer decodes every instruction. |
 
-La llave del dueño en el servidor existe **solo porque es una demo en devnet**. En un producto real, el dueño firma con su propia wallet.
+The owner key lives on the server **only because this is a devnet demo**. In a real product, the owner signs with their own wallet.
 
 ## Wallets
 
-| Rol | Dirección pública | Dónde vive la llave privada |
+| Role | Public address | Where the private key lives |
 | --- | --- | --- |
-| Dueño de demo | `AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv` | `~/intentlock-demo-owner-v2.json` (Giovanni); copia en el `.env` del relayer para aprobar y rechazar. Nunca en el repo |
-| Guardián (relayer) | `ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc` | `~/intentlock-guardian.json` (Giovanni); copia en el `.env` del relayer. Nunca en el repo |
-| Comerciante (caso 1) | `DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt` | No se necesita |
-| Atacante (caso 3) | `Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa` | No se necesita |
+| Demo owner | `AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv` | `~/intentlock-demo-owner-v2.json` (Giovanni); a copy in the relayer's `.env` to approve and reject. Never in the repo |
+| Guardian (relayer) | `ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc` | `~/intentlock-guardian.json` (Giovanni); a copy in the relayer's `.env`. Never in the repo |
+| Merchant (case 1) | `DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt` | Not needed |
+| Attacker (case 3) | `Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa` | Not needed |
 
-## Cuentas on-chain de la demo (devnet)
+## Demo on-chain accounts (devnet)
 
-| Cuenta | Dirección |
+| Account | Address |
 | --- | --- |
 | Policy PDA | [`Fj5ugK8m8B25oq4L4Vt49uE5XywoaVQxDSsMGhpaabtB`](https://explorer.solana.com/address/Fj5ugK8m8B25oq4L4Vt49uE5XywoaVQxDSsMGhpaabtB?cluster=devnet) |
 | Vault PDA | [`As26p5iXQ85JcbbWS8W7vFFtfiK4fACFezbsndHTKMAf`](https://explorer.solana.com/address/As26p5iXQ85JcbbWS8W7vFFtfiK4fACFezbsndHTKMAf?cluster=devnet) |
 
-Política: 0,05 SOL por pago, 0,15 SOL diarios, 0,3 SOL depositados.
+Policy: 0.05 SOL per payment, 0.15 SOL per day, 0.3 SOL deposited.
 
 - `initializePolicy`: [tx](https://explorer.solana.com/tx/4A6FQZFtYT8AtQ3ttngdAM2PovEPkFTYaxKg7d1MMPpHD1oo8U9EUw2z6XA3bXwEbBCC4Msp2SdkgwwzwbcxxwEF?cluster=devnet)
 - `deposit`: [tx](https://explorer.solana.com/tx/5exGGRL1gAyXUNBK1UgCzHNMYtqLWw8Mx7aQ38RjWKz8AAkVj3rHwhgjzFXnV4RfdrLZF8UQLYq7sVP6EcJ8HcFg?cluster=devnet)
 
-### Primer intento (descartado)
+### First attempt (discarded)
 
-La primera política se creó por error con dueño y guardián iguales (`37WMv2Lk4nRio8r7Zp1iqXUf6cDiwfoVtkEpqvjWP1nk`). Como el programa no permite cambiar el guardián, se retiraron sus 0,3 SOL con `npm run withdraw-demo` y se creó una política nueva con un guardián separado. Esa política vieja queda en devnet sin fondos y no se usa.
+The first policy was created by mistake with the same owner and guardian (`37WMv2Lk4nRio8r7Zp1iqXUf6cDiwfoVtkEpqvjWP1nk`). Since the program does not allow changing the guardian, its 0.3 SOL was withdrawn with `npm run withdraw-demo` and a new policy was created with a separate guardian. That old policy stays on devnet with no funds and is not used.
 
-## Lo que ya está hecho
+## Done
 
-1. **Base de `web/`** (Vite + React + TypeScript): conexión a devnet, IDL, cliente Anchor 0.29 de solo lectura, PDAs y textos de `reason_code`. `npm run build` pasa y la web encuentra el programa en devnet.
-2. **Wallets de demo** (dueño y guardián) creadas con `solana-keygen` y fondeadas desde Phantom.
-3. **Scripts** `scripts/init-demo.mjs` (crear política y depositar) y `scripts/withdraw-demo.mjs` (retirar del vault).
-4. **Política de demo creada en devnet** con 0,3 SOL en el vault (ver tablas de arriba).
+1. **`web/` base** (Vite + React + TypeScript): devnet connection, IDL, read-only Anchor 0.29 client, PDAs and `reason_code` copy. `npm run build` passes and the web finds the program on devnet.
+2. **Demo wallets** (owner and guardian) created with `solana-keygen` and funded from Phantom.
+3. **Scripts** `scripts/init-demo.mjs` (create the policy and deposit) and `scripts/withdraw-demo.mjs` (withdraw from the vault).
+4. **Demo policy created on devnet** with 0.3 SOL in the vault (see the tables above).
+5. **Keys shared privately with the relayer**, which now exposes `POST /approve` and `POST /reject`.
+6. **IDL uploaded on-chain**, so Solana Explorer decodes the instructions.
+7. **Web UI**: live vault status, the 3 case cards, and the escrow queue with Approve / Reject.
 
-## Lo que falta
+## Pending
 
-- [ ] Giovanni le pasa a Pascal, por privado, `intentlock-guardian.json` y `intentlock-demo-owner-v2.json` para el `.env` del relayer.
-- [ ] Revisar que el guardián tenga SOL para comisiones y renta del escrow (unos 0,08 SOL; recargar desde Phantom si hace falta).
-- [ ] Pascal agrega `POST /approve` y `POST /reject` al relayer, con `{ "pending_pda": "..." }`.
-- [ ] Pascal sube el IDL on-chain.
-- [ ] Interfaz de la web con los 3 casos.
+- [ ] Deploy `web/` to Vercel with the relayer and agent HTTPS URLs.
 
-## Cómo crear la política de demo
+## Creating the demo policy
 
-El guardián **no se puede cambiar** después de crear la política. Revisa su dirección antes de correr esto.
+The guardian **cannot be changed** after the policy is created. Double-check its address before running this.
 
 ```bash
 cd web
-# 1. Prueba sin enviar nada
-npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <PUBKEY_DEL_GUARDIAN> --dry-run
-# 2. Envía las transacciones
-npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <PUBKEY_DEL_GUARDIAN>
+# 1. Dry run, sends nothing
+npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <GUARDIAN_PUBKEY> --dry-run
+# 2. Send the transactions
+npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <GUARDIAN_PUBKEY>
 ```
 
-Valores por defecto: **0,05 SOL** por pago, **0,15 SOL** diarios y **0,3 SOL** de depósito. Se cambian con `--max`, `--daily` y `--deposit`. Si la política ya existe, el script no la vuelve a crear: solo revisa que el guardián coincida y deposita.
+Defaults: **0.05 SOL** per payment, **0.15 SOL** per day and a **0.3 SOL** deposit. Change them with `--max`, `--daily` and `--deposit`. If the policy already exists, the script does not recreate it: it only checks that the guardian matches and deposits.
 
-El script imprime los links a Solana Explorer y la línea `VITE_DEMO_OWNER=...` para la web y el agente.
+The script prints the Solana Explorer links and the `VITE_DEMO_OWNER=...` line for the web and the agent.
 
-## Variables de entorno de la web
+## Web environment variables
 
-Ver `.env.example`. La nueva es:
+See `.env.example`. The new one is:
 
 ```env
 VITE_DEMO_OWNER=AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv

@@ -1,4 +1,4 @@
-// Configuración congelada (web/spec.md §4). Vercel inyecta estas variables en el build.
+// Frozen configuration (web/spec.md §4). Vercel injects these variables at build time.
 import { PublicKey } from '@solana/web3.js'
 
 const env = import.meta.env
@@ -10,12 +10,12 @@ export const RPC_URL: string = env.VITE_SOLANA_RPC_URL ?? 'https://api.devnet.so
 export const RELAYER_URL: string = env.VITE_RELAYER_URL ?? 'http://localhost:8080'
 export const AGENT_URL: string = env.VITE_AGENT_URL ?? 'http://localhost:8081'
 
-// Dueño de la cuenta de demo (sin login: la web siempre muestra esta política).
+// Demo account owner (no login: the web always shows this policy).
 export const DEMO_OWNER = new PublicKey(
   env.VITE_DEMO_OWNER ?? 'AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv',
 )
 
-// Direcciones de la demo (agent/.env.example).
+// Demo addresses (agent/.env.example).
 export const MERCHANT_PUBKEY = new PublicKey('DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt')
 export const ATTACKER_PUBKEY = new PublicKey('Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa')
 

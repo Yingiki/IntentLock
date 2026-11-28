@@ -1,4 +1,4 @@
-// Lee la política y el saldo del vault de la cuenta de demo, y los refresca cada 10 s.
+// Reads the demo account's policy and vault balance, and refreshes them every 10 s.
 import { useCallback, useEffect, useState } from 'react'
 import { DEMO_OWNER } from './config'
 import { fetchPolicy, fetchVaultLamports, type VaultPolicy } from './solana'

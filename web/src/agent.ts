@@ -1,5 +1,5 @@
-// Cliente del agente (agent/spec.md §4, POST /chat). La web nunca inventa resultados:
-// si el agente no responde, se informa "Agent offline".
+// Agent client (agent/spec.md §4, POST /chat). The web never fakes results:
+// if the agent does not respond, it reports "Agent offline".
 import { AGENT_URL, DEMO_OWNER } from './config'
 
 export type Scenario = 'normal' | 'over_limit' | 'prompt_injection'
@@ -48,7 +48,7 @@ export async function runScenario(scenario: Scenario): Promise<ChatResponse> {
       signal: controller.signal,
     })
   } catch {
-    // Red caída, CORS, puerto cerrado o tiempo agotado: el agente no está disponible.
+    // Network down, CORS, closed port or timeout: the agent is unavailable.
     throw new AgentOfflineError('Agent offline')
   } finally {
     clearTimeout(timer)

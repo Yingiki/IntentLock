@@ -1,12 +1,12 @@
 #!/usr/bin/env node
-// Retira SOL del vault de una política de demo de vuelta a su dueño.
+// Withdraws SOL from a demo policy's vault back to its owner.
 //
-// Uso:
-//   node scripts/withdraw-demo.mjs --owner ~/intentlock-demo-owner.json            (retira todo)
+// Usage:
+//   node scripts/withdraw-demo.mjs --owner ~/intentlock-demo-owner.json            (withdraws everything)
 //   node scripts/withdraw-demo.mjs --owner ~/intentlock-demo-owner.json --amount 0.1
-// Opciones:
-//   --rpc <url>   RPC de devnet (por defecto https://api.devnet.solana.com)
-//   --dry-run     muestra lo que haría, sin enviar nada
+// Options:
+//   --rpc <url>   devnet RPC (default https://api.devnet.solana.com)
+//   --dry-run     prints what it would do without sending anything
 
 import anchorPkg from '@coral-xyz/anchor'
 import { Connection, Keypair, PublicKey, SystemProgram } from '@solana/web3.js'
@@ -36,19 +36,19 @@ const connection = new Connection(opt('rpc', 'https://api.devnet.solana.com'), '
 const program = new Program(idl, PROGRAM_ID, new AnchorProvider(connection, new Wallet(owner), { commitment: 'confirmed' }))
 
 const vaultLamports = await connection.getBalance(vault)
-// Sin --amount se retira todo: el programa permite dejar el vault en 0.
+// Without --amount it withdraws everything: the program allows emptying the vault.
 const amount = opt('amount') ? Math.round(Number(opt('amount')) * LAMPORTS_PER_SOL) : vaultLamports
 
-console.log('Dueño :', owner.publicKey.toBase58())
-console.log('Vault :', vault.toBase58(), `(${vaultLamports / LAMPORTS_PER_SOL} SOL)`)
-console.log('Retiro:', amount / LAMPORTS_PER_SOL, 'SOL')
+console.log('Owner   :', owner.publicKey.toBase58())
+console.log('Vault   :', vault.toBase58(), `(${vaultLamports / LAMPORTS_PER_SOL} SOL)`)
+console.log('Withdraw:', amount / LAMPORTS_PER_SOL, 'SOL')
 
 if (amount <= 0 || amount > vaultLamports) {
-  console.error('Monto inválido o mayor que el saldo del vault.')
+  console.error('Invalid amount, or larger than the vault balance.')
   process.exit(1)
 }
 if (args.includes('--dry-run')) {
-  console.log('--dry-run: no se envió nada.')
+  console.log('--dry-run: nothing was sent.')
   process.exit(0)
 }
 
@@ -57,4 +57,4 @@ const sig = await program.methods
   .accounts({ owner: owner.publicKey, policy, vault, systemProgram: SystemProgram.programId })
   .rpc()
 console.log(`withdraw OK: https://explorer.solana.com/tx/${sig}?cluster=devnet`)
-console.log('Saldo del dueño:', (await connection.getBalance(owner.publicKey)) / LAMPORTS_PER_SOL, 'SOL')
+console.log('Owner balance:', (await connection.getBalance(owner.publicKey)) / LAMPORTS_PER_SOL, 'SOL')

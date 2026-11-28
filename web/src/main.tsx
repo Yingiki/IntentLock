@@ -1,4 +1,4 @@
-// El polyfill de Buffer va antes de cualquier import de Solana o Anchor (web/AGENTS.md, regla 4).
+// The Buffer polyfill must load before any Solana or Anchor import (web/AGENTS.md, rule 4).
 import { Buffer } from 'buffer'
 ;(window as unknown as { Buffer: typeof Buffer }).Buffer = Buffer
 
