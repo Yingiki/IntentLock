@@ -89,4 +89,35 @@
 
 ## Iteración 3 — Endurecimiento Productivo, Validación Fail-Fast de Configuración, Descubrimiento y CORS Negativo
 
-*(En progreso — commits registrados a continuación)*
+### `9f5f84c` — `test(agent): [iter-3] log iter-2 audit trail and add TDD production hardening tests`
+- **Funcionalidad añadida:** Registro de Iteración 2 en `agent/commits.md` + ADR-006 en `agent/Decisions.md`, y nueva suite TDD `agent/tests/hardening.test.ts` en fase roja cubriendo:
+  1. Aislamiento puro de `loadConfig(customEnv)` respecto a `process.env` / `.env` y validación *fail-fast* de `MERCHANT_PUBKEY` y `ATTACKER_PUBKEY`.
+  2. Endpoints de descubrimiento `GET /` (para health probes de Render/Railway/Fly.io y jueces) y `GET /api/catalog` (catálogo de recursos x402 v2).
+  3. Trazabilidad `X-Request-Id` (generación o eco del cliente) y respuestas JSON estructuradas en `404` / `500`.
+  4. Pruebas negativas de CORS rechazando orígenes maliciosos (`https://evil-phishing.example`, `https://intentlock.vercel.app.attacker.com`, `http://intentlock.vercel.app`).
+
+### `658a6cc` — `feat(agent): [iter-3] add fail-fast config, discovery endpoints, structured JSON errors, X-Request-Id, and graceful shutdown`
+- **Funcionalidad añadida:**
+  - `src/config.ts`: `dotenv.config()` ahora solo se invoca cuando `customEnv === undefined`, y `assertValidPubkey` falla rápido al arrancar si `MERCHANT_PUBKEY` o `ATTACKER_PUBKEY` no son claves base58 válidas de Solana.
+  - `src/app.ts`: Se añadieron middleware `X-Request-Id` (expuesto también en `Access-Control-Expose-Headers`), `GET /`, `GET /api/catalog`, `app.notFound()` (JSON `404` estructurado) y `app.onError()` (JSON `500` sin filtrar *stack traces*).
+  - `src/index.ts`: Apagado limpio (*graceful shutdown*) ante `SIGINT` y `SIGTERM` tanto en Bun como en Node.js.
+  - `Dockerfile`, `.env.example`, `README.md`: Añadido `HEALTHCHECK` en Docker, documentada variable `STRICT_TX_VERIFICATION=true` y actualizados los endpoints y enlaces a `Decisions.md` y `commits.md`.
+- **Verificación:** 47/47 pruebas aprobadas (264 aserciones en 7 suites), `tsc --noEmit` + `tsc` sin errores, y smoke tests en vivo en puerto `8081` (`GET /`, `GET /api/catalog`, `404` JSON + `X-Request-Id`, `POST /chat` `custom` con OpenRouter real y cierre limpio por `SIGTERM`).
+
+---
+
+## Meta-Auditoría Final (Cierre de Iteraciones)
+
+Revisión completa línea por línea contra `agent/spec.md`, `relayer/spec.md`, `web/spec.md`, `ProgramID.md` y `agent/AGENTS.md`:
+
+| Área Auditada | Estado | Evidencia |
+| --- | --- | --- |
+| Aislamiento estricto en `agent/` | ✅ Cumplido | `git diff --name-only origin/feat/agent..HEAD` contiene únicamente archivos bajo `agent/`. |
+| Invariante cero llaves / cero SOL | ✅ Cumplido | Test automatizado escanea `agent/src/*.ts` prohibiendo `Keypair`, `fromSecretKey` y firmas de tx. |
+| Contrato x402 v2 (`PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`) | ✅ Cumplido | Validación Base64 + pubkeys base58 + cotas seguras de lamports + verificación de `settled === true` y `txSignature`. |
+| Verificación on-chain Solana Devnet + Anti-Replay | ✅ Cumplido | `getSignatureStatuses` + `getTransaction` verificando delta real al destinatario + `SignatureReplayGuard` acotado. |
+| Contrato Relayer (`POST /pay`) + Fallback sin falsos positivos | ✅ Cumplido | `RelayerRejectedError` (HTTP `4xx` vivo -> `422`) separado de `RelayerUnavailableError`; fallback cubre `reason_code` `0..=4` + nonces monotónicos. |
+| Agente IA (`POST /chat`) + OpenRouter Tool Calling | ✅ Cumplido | Presets determinísticos + *tool calling* nativo `fetch_x402_resource` para `custom` con degradación heurística. |
+| Higiene de secretos y Git | ✅ Cumplido | Sin `push`/`pull`, `agent/.env` ignorado, escaneo de historial Git 100% libre de claves reales. |
+
+> **Conclusión:** No quedan falencias abiertas ni ambigüedades pendientes en `agent/`. Todas las especificaciones quedaron verificadas con pruebas TDD automatizadas y smoke tests reales.

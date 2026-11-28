@@ -204,3 +204,21 @@ Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis 
 2. **Strict `custom` Prompt Validation:** Reject blank `prompt` with HTTP `400` when `scenario === "custom"` (while preserving convenience defaults for the 3 preset buttons).
 3. **Full Semantic Code Parity (`0..=4`) + Monotonic Nonce:** Mirror all 5 reason labels and plain-English texts from `relayer/spec.md` / `web/spec.md` in fallback mode and increment a per-owner nonce map so sequential escrows yield unique valid Devnet PDAs.
 
+---
+
+## ADR-007: Production Hardening, Fail-Fast Config, Discovery & Graceful Shutdown (Iteration 3)
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Flaws Identified in Audit
+1. `loadConfig(customEnv)` unconditionally called `dotenv.config()`, risking `.env` leakage in isolated tests, and did not validate `MERCHANT_PUBKEY` / `ATTACKER_PUBKEY` at startup.
+2. Root `GET /` returned plain-text `404` (breaking default cloud health probes on Render/Railway/Fly.io), unknown routes returned non-JSON `404`, and responses lacked `X-Request-Id` tracing.
+3. Container lacked a `HEALTHCHECK` and `src/index.ts` lacked `SIGINT`/`SIGTERM` graceful shutdown hooks.
+
+### Decisions
+1. **Pure & Fail-Fast `loadConfig`:** Only load `.env` when `customEnv === undefined`, and validate both `MERCHANT_PUBKEY` and `ATTACKER_PUBKEY` with `new PublicKey(...)` on boot.
+2. **Discovery & Observability:** Expose `GET /` (service index) and `GET /api/catalog` (x402 resource metadata), attach/echo `X-Request-Id` on every response (exposed in CORS), and return structured JSON on `404` and `500` without leaking stack traces.
+3. **Container & Lifecycle Readiness:** Add Docker `HEALTHCHECK` against `/health` and clean `SIGINT`/`SIGTERM` shutdown handlers for both Bun and Node.js runtimes.
+4. **Final Audit Status:** 47/47 tests passing (264 assertions across 7 suites), strict `tsc` build clean, live port `8081` smoke tests verified, zero open flaws remaining.
+
