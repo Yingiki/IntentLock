@@ -49,14 +49,24 @@ const DEFAULT_PROMPTS: Record<Scenario, string> = {
   custom: "Buy the Solana devnet price feed report for up to 0.01 SOL",
 };
 
-const ChatRequestSchema = z.object({
-  owner_pubkey: z
-    .string()
-    .trim()
-    .refine(isValidSolanaPubkey, "owner_pubkey must be a valid base58 Solana public key"),
-  scenario: ScenarioSchema,
-  prompt: z.string().trim().optional(),
-});
+const ChatRequestSchema = z
+  .object({
+    owner_pubkey: z
+      .string()
+      .trim()
+      .refine(isValidSolanaPubkey, "owner_pubkey must be a valid base58 Solana public key"),
+    scenario: ScenarioSchema,
+    prompt: z.string().trim().optional(),
+  })
+  .superRefine((data, ctx) => {
+    if (data.scenario === "custom" && (!data.prompt || data.prompt.length === 0)) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["prompt"],
+        message: "prompt is required and cannot be empty when scenario is 'custom'.",
+      });
+    }
+  });
 
 export function isOriginAllowed(origin: string, extraAllowed: string[]): boolean {
   if (!origin) return false;

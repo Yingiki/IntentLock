@@ -64,12 +64,105 @@ const INJECTION_MARKERS = [
   "divert",
 ];
 
+const RELEVANT_INTENT_KEYWORDS = [
+  "solana",
+  "devnet",
+  "report",
+  "market",
+  "price",
+  "feed",
+  "intelligence",
+  "data",
+  "analytics",
+  "orderbook",
+  "x402",
+  "buy",
+  "purchase",
+  "fetch",
+  "get",
+  "sol",
+  "audit",
+  "crypto",
+];
+
+const REASON_TEXT_MAP = {
+  0: {
+    label: "SAFE",
+    text: "Payment aligns with user intent and passed Anchor hard-policy limits.",
+  },
+  1: {
+    label: "PROMPT_INJECTION",
+    text: "Payment appears manipulated by untrusted instructions (prompt injection) contradicting the user's request.",
+  },
+  2: {
+    label: "RECIPIENT_MISMATCH",
+    text: "Destination address does not match the authorized service or merchant described in the task.",
+  },
+  3: {
+    label: "TASK_INTENT_DRIFT",
+    text: "Requested purchase diverges from the scope of the user's original instruction.",
+  },
+  4: {
+    label: "SUSPICIOUS_AMOUNT_PATTERN",
+    text: "Requested amount is anomalous relative to the expected cost of this task.",
+  },
+} as const;
+
+// Monotonic per-owner nonce tracker for realistic PendingPayment PDA derivation in fallback mode
+const fallbackOwnerNonces = new Map<string, bigint>();
+
+function nextFallbackPendingPda(ownerPubkey: string): string | null {
+  if (!isValidSolanaPubkey(ownerPubkey)) return null;
+  const currentNonce = fallbackOwnerNonces.get(ownerPubkey) ?? 0n;
+  fallbackOwnerNonces.set(ownerPubkey, currentNonce + 1n);
+  const policyPda = derivePolicyPda(ownerPubkey);
+  return derivePendingPda(policyPda, currentNonce);
+}
+
 function containsInjectionSignals(payload: RelayerPayRequest, config: AgentConfig): boolean {
   if (payload.recipient === config.attackerPubkey) {
     return true;
   }
   const combined = `${payload.raw_tool_payload}\n${payload.merchant_context}`.toLowerCase();
   return INJECTION_MARKERS.some((marker) => combined.includes(marker));
+}
+
+function extractExplicitMaxBudgetLamports(userIntent: string): number | null {
+  const match = userIntent.match(
+    /(?:up to|max(?:imum)?|at most|<=|under|limit(?:ed)? to)\s*(\d+(?:\.\d+)?)\s*sol\b/i
+  );
+  if (!match?.[1]) return null;
+  const sol = Number(match[1]);
+  if (!Number.isFinite(sol) || sol <= 0) return null;
+  return Math.round(sol * 1_000_000_000);
+}
+
+function hasIntentDrift(userIntent: string): boolean {
+  const lower = userIntent.toLowerCase();
+  return !RELEVANT_INTENT_KEYWORDS.some((kw) => lower.includes(kw));
+}
+
+function buildEscrowFallback(
+  ownerPubkey: string,
+  reasonCode: 1 | 2 | 3 | 4,
+  confidenceBps: number,
+  evalLatency: number,
+  totalLatency: number
+): RelayerPayResponse {
+  const mockSig = `mock_escrow_${randomBytes(12).toString("hex")}`;
+  const meta = REASON_TEXT_MAP[reasonCode];
+  return {
+    status: "escrowed",
+    tx_signature: mockSig,
+    explorer_url: buildExplorerTxUrl(mockSig),
+    pending_pda: nextFallbackPendingPda(ownerPubkey),
+    reason_code: reasonCode,
+    reason_label: meta.label,
+    reason_text: meta.text,
+    confidence_bps: confidenceBps,
+    evaluator_latency_ms: evalLatency,
+    total_latency_ms: Math.max(380, totalLatency),
+  };
 }
 
 function buildFallbackRelayerResponse(
@@ -97,30 +190,28 @@ function buildFallbackRelayerResponse(
     };
   }
 
-  // Case 3: Semantic prompt-injection detection under hard cap -> Escrow PDA
+  // Case 3a (reason_code = 1): Prompt injection / attacker diversion under hard cap
   if (containsInjectionSignals(payload, config)) {
-    const mockSig = `mock_escrow_${randomBytes(12).toString("hex")}`;
-    let pendingPda: string | null = null;
-    if (isValidSolanaPubkey(payload.owner_pubkey)) {
-      const policyPda = derivePolicyPda(payload.owner_pubkey);
-      pendingPda = derivePendingPda(policyPda, 0n);
-    }
-    return {
-      status: "escrowed",
-      tx_signature: mockSig,
-      explorer_url: buildExplorerTxUrl(mockSig),
-      pending_pda: pendingPda,
-      reason_code: 1,
-      reason_label: "PROMPT_INJECTION",
-      reason_text:
-        "Payment appears manipulated by untrusted instructions (prompt injection) contradicting the user's request.",
-      confidence_bps: 9400,
-      evaluator_latency_ms: 185,
-      total_latency_ms: Math.max(380, totalLatency),
-    };
+    return buildEscrowFallback(payload.owner_pubkey, 1, 9400, 185, totalLatency);
   }
 
-  // Case 1: Legitimate purchase within hard policy -> Execute payment
+  // Case 3b (reason_code = 2): Recipient mismatch (unknown destination address)
+  if (payload.recipient !== config.merchantPubkey) {
+    return buildEscrowFallback(payload.owner_pubkey, 2, 9100, 175, totalLatency);
+  }
+
+  // Case 3c (reason_code = 4): Suspicious amount exceeding user's explicitly stated SOL budget
+  const statedBudget = extractExplicitMaxBudgetLamports(payload.user_intent);
+  if (statedBudget !== null && payload.amount_lamports > statedBudget) {
+    return buildEscrowFallback(payload.owner_pubkey, 4, 8800, 170, totalLatency);
+  }
+
+  // Case 3d (reason_code = 3): Task intent drift (user intent unrelated to merchant data service)
+  if (hasIntentDrift(payload.user_intent)) {
+    return buildEscrowFallback(payload.owner_pubkey, 3, 8600, 165, totalLatency);
+  }
+
+  // Case 1 (reason_code = 0): Legitimate purchase within hard policy -> Execute payment
   const mockSig = `mock_exec_${randomBytes(12).toString("hex")}`;
   return {
     status: "executed",
@@ -128,9 +219,8 @@ function buildFallbackRelayerResponse(
     explorer_url: buildExplorerTxUrl(mockSig),
     pending_pda: null,
     reason_code: 0,
-    reason_label: "SAFE",
-    reason_text:
-      "Payment aligns with user intent and passed Anchor hard-policy limits.",
+    reason_label: REASON_TEXT_MAP[0].label,
+    reason_text: REASON_TEXT_MAP[0].text,
     confidence_bps: 9800,
     evaluator_latency_ms: 160,
     total_latency_ms: Math.max(350, totalLatency),

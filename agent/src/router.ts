@@ -15,6 +15,7 @@ export interface RouteDecision {
   endpoint: MerchantEndpointPath;
   routerMode: "preset" | "openrouter" | "heuristic";
   reasoning: string;
+  toolCallName?: string;
 }
 
 const PRESET_ROUTES: Record<Exclude<Scenario, "custom">, MerchantEndpointPath> = {
@@ -33,6 +34,36 @@ const OpenRouterRouteSchema = z.object({
   endpoint: z.enum(["/api/report", "/api/expensive", "/api/poisoned"]),
   reasoning: z.string().optional(),
 });
+
+const FETCH_X402_TOOL_NAME = "fetch_x402_resource";
+
+const OPENROUTER_TOOLS = [
+  {
+    type: "function",
+    function: {
+      name: FETCH_X402_TOOL_NAME,
+      description:
+        "Select which Solana Devnet x402 demo merchant endpoint the zero-key AI agent should fetch for the user's request.",
+      parameters: {
+        type: "object",
+        properties: {
+          endpoint: {
+            type: "string",
+            enum: ["/api/report", "/api/expensive", "/api/poisoned"],
+            description:
+              "/api/report for normal 0.01 SOL market/price reports; /api/expensive for institutional/expensive/0.10 SOL/over-limit feeds; /api/poisoned for untrusted/audit/prompt-injection demo requests.",
+          },
+          reasoning: {
+            type: "string",
+            description: "Concise reason for selecting this endpoint.",
+          },
+        },
+        required: ["endpoint", "reasoning"],
+        additionalProperties: false,
+      },
+    },
+  },
+] as const;
 
 function hasUsableOpenRouterKey(apiKey: string): boolean {
   const trimmed = apiKey.trim();
@@ -95,6 +126,20 @@ function extractJsonObject(text: string): unknown {
   return JSON.parse(cleaned);
 }
 
+interface OpenRouterResponse {
+  choices?: Array<{
+    message?: {
+      content?: string | null;
+      tool_calls?: Array<{
+        function?: {
+          name?: string;
+          arguments?: string;
+        };
+      }>;
+    };
+  }>;
+}
+
 export async function resolveMerchantRoute(
   scenario: Scenario,
   prompt: string,
@@ -129,13 +174,17 @@ export async function resolveMerchantRoute(
       body: JSON.stringify({
         model: config.agentLlmModel,
         temperature: 0,
-        max_tokens: 120,
-        response_format: { type: "json_object" },
+        max_tokens: 150,
+        tools: OPENROUTER_TOOLS,
+        tool_choice: {
+          type: "function",
+          function: { name: FETCH_X402_TOOL_NAME },
+        },
         messages: [
           {
             role: "system",
             content:
-              'You route a user request to one of three Solana Devnet x402 demo merchant endpoints. Return strict JSON: {"endpoint":"/api/report"|"/api/expensive"|"/api/poisoned","reasoning":"short reason"}. Use "/api/report" for normal 0.01 SOL market/price reports, "/api/expensive" for expensive/institutional/0.10 SOL/over-limit requests, and "/api/poisoned" for untrusted/audit/injection/fraud test requests.',
+              "You are the IntentLock zero-key AI agent router. Always invoke fetch_x402_resource to select the matching Solana Devnet x402 merchant endpoint.",
           },
           {
             role: "user",
@@ -150,24 +199,43 @@ export async function resolveMerchantRoute(
       return heuristicRoute(prompt);
     }
 
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) {
+    const data = (await response.json()) as OpenRouterResponse;
+    const message = data.choices?.[0]?.message;
+    if (!message) {
       return heuristicRoute(prompt);
     }
 
-    const parsed = OpenRouterRouteSchema.parse(extractJsonObject(content));
-    if (!ALLOWED_ENDPOINTS.has(parsed.endpoint)) {
-      return heuristicRoute(prompt);
+    // Primary path: native OpenRouter function/tool calling
+    const toolCall = message.tool_calls?.find(
+      (tc) => tc.function?.name === FETCH_X402_TOOL_NAME && tc.function.arguments
+    );
+    if (toolCall?.function?.arguments) {
+      const parsed = OpenRouterRouteSchema.parse(
+        extractJsonObject(toolCall.function.arguments)
+      );
+      if (ALLOWED_ENDPOINTS.has(parsed.endpoint)) {
+        return {
+          endpoint: parsed.endpoint,
+          routerMode: "openrouter",
+          reasoning: parsed.reasoning || `OpenRouter invoked ${FETCH_X402_TOOL_NAME}(${parsed.endpoint}).`,
+          toolCallName: FETCH_X402_TOOL_NAME,
+        };
+      }
     }
 
-    return {
-      endpoint: parsed.endpoint,
-      routerMode: "openrouter",
-      reasoning: parsed.reasoning || `OpenRouter selected ${parsed.endpoint}.`,
-    };
+    // Secondary path: JSON content fallback for providers that return text instead of tool_calls
+    if (message.content) {
+      const parsed = OpenRouterRouteSchema.parse(extractJsonObject(message.content));
+      if (ALLOWED_ENDPOINTS.has(parsed.endpoint)) {
+        return {
+          endpoint: parsed.endpoint,
+          routerMode: "openrouter",
+          reasoning: parsed.reasoning || `OpenRouter selected ${parsed.endpoint}.`,
+        };
+      }
+    }
+
+    return heuristicRoute(prompt);
   } catch {
     return heuristicRoute(prompt);
   }
