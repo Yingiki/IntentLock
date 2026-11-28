@@ -72,4 +72,21 @@
 
 ## Iteración 2 — Tool Calling Nativo con OpenRouter, Validación `custom` y Cobertura Semántica Completa (`reason_code` 0–4)
 
+### `9ebe32a` — `test(agent): [iter-2] log iter-1 audit trail and add TDD tests for tool calling, custom prompt validation, and reason_code 0-4`
+- **Funcionalidad añadida:** Actualización del historial de auditoría de Iteración 1 en `agent/commits.md` + ADR-005 en `agent/Decisions.md`, y adición de pruebas TDD en fase roja para:
+  1. Invocación nativa de *tool calling* (`fetch_x402_resource`) contra OpenRouter en `tests/router.test.ts` (manteniendo compatibilidad retroactiva con respuestas JSON en `message.content`).
+  2. Rechazo HTTP `400` cuando `scenario === "custom"` envía un `prompt` vacío o solo espacios en `tests/chat-e2e.test.ts`.
+  3. Cobertura completa en modo fallback de `reason_code = 2` (`RECIPIENT_MISMATCH`), `3` (`TASK_INTENT_DRIFT`) y `4` (`SUSPICIOUS_AMOUNT_PATTERN`) con nonces monotónicos por propietario produciendo PDAs `PendingPayment` distintos.
+
+### `62da2f9` — `feat(agent): [iter-2] implement OpenRouter tool calling, strict custom prompt validation, and full reason_code 0-4 fallback`
+- **Funcionalidad añadida:**
+  - `src/router.ts`: Se actualizó la llamada a OpenRouter para enviar definición de herramienta `fetch_x402_resource` (`tools` + `tool_choice`), parsear `message.tool_calls[0].function.arguments`, caer de forma segura a `message.content` JSON y, en última instancia, al router heurístico determinístico.
+  - `src/app.ts`: `ChatRequestSchema` usa `.superRefine(...)` para exigir `prompt` no vacío cuando `scenario === "custom"`.
+  - `src/relayer-client.ts`: El simulador fallback ahora implementa los 5 códigos semánticos congelados de `relayer/spec.md` (`0..=4`) con textos exactos en inglés y un contador monotónico por `owner_pubkey` (`fallbackOwnerNonces`) para derivar `PendingPayment` PDAs realistas en ejecuciones consecutivas.
+- **Verificación:** 42/42 pruebas aprobadas (232 aserciones), incluyendo llamada real de *tool calling* contra OpenRouter, y `tsc --noEmit` limpio.
+
+---
+
+## Iteración 3 — Endurecimiento Productivo, Validación Fail-Fast de Configuración, Descubrimiento y CORS Negativo
+
 *(En progreso — commits registrados a continuación)*

@@ -187,3 +187,20 @@ Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis 
 3. **`RelayerRejectedError` vs. `RelayerUnavailableError`:** Only trigger `MOCK_RELAYER_FALLBACK` on network failure / timeout / `5xx`. Surface live Relayer `4xx` responses directly as HTTP `422` (`relayer_rejected`) so `web/` displays actionable setup guidance.
 4. **Strict x402 Schema & Settlement Consistency:** Validate base58 Solana public keys in `PAYMENT-REQUIRED` (`recipient`) and `PAYMENT-SIGNATURE` (`payerVault`), enforce `amountLamports <= Number.MAX_SAFE_INTEGER`, and verify `PAYMENT-RESPONSE.settled === true` and `txSignature === relayer_result.tx_signature`.
 
+---
+
+## ADR-006: Native OpenRouter Tool Calling & Complete `reason_code` 0–4 Fallback Fidelity (Iteration 2)
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Flaws Identified in Audit
+1. `src/router.ts` used plain JSON completion rather than OpenAI/OpenRouter native function/tool calling (`fetch_x402_resource`) as suggested in `tasks.md` Stream C.
+2. Sending `scenario: "custom"` with an empty/whitespace `prompt` silently fell back to a default prompt instead of returning HTTP `400`.
+3. `MOCK_RELAYER_FALLBACK=true` only simulated `reason_code` `0` and `1` and always derived `PendingPayment` with `nonce = 0n`.
+
+### Decisions
+1. **Native Tool Calling (`fetch_x402_resource`) with Dual Parser:** Send `tools` + `tool_choice` to OpenRouter, parse `tool_calls[0].function.arguments`, keep JSON `message.content` compatibility for non-tool providers, and keep deterministic heuristic fallback if offline or rate-limited.
+2. **Strict `custom` Prompt Validation:** Reject blank `prompt` with HTTP `400` when `scenario === "custom"` (while preserving convenience defaults for the 3 preset buttons).
+3. **Full Semantic Code Parity (`0..=4`) + Monotonic Nonce:** Mirror all 5 reason labels and plain-English texts from `relayer/spec.md` / `web/spec.md` in fallback mode and increment a per-owner nonce map so sequential escrows yield unique valid Devnet PDAs.
+
