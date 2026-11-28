@@ -59,8 +59,8 @@ Even if the semantic evaluator or relayer is fooled or compromised, the Anchor p
 - `web/` *(Branch `feat/web`)* — Vite + React + TypeScript + Phantom Wallet Adapter (`@coral-xyz/anchor` `0.29.0`) security console for Vercel. Start at `web/branch_web.md`.
 
 ### Parallel Team Workflow (Zero Merge Conflicts)
-1. Clone the repo and checkout your assigned branch (`git checkout -b feat/relayer`, `feat/agent`, or `feat/web`).
-2. Open `<your-folder>/branch_<name>.md` and paste its kickoff prompt + `<your-folder>/spec.md` + `docs/05-construir-y-entregar.md` into your AI agent.
+1. Clone the repo and switch to your assigned pre-created branch (`git checkout feat/relayer`, `git checkout feat/agent`, or `git checkout feat/web`).
+2. Open `<your-folder>/PROMPT_START.md` (which already combines the ChileDAO Step 5 prompt + your branch `spec.md`), paste it into your AI agent, and build step by step.
 3. Edit **only** files inside your assigned folder (`relayer/`, `agent/`, or `web/`), test standalone locally (`8080`, `8081`, `5173`), push your branch, and merge cleanly into `main`.
 
 ## Local Setup & Testing

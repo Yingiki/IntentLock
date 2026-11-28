@@ -1,10 +1,12 @@
 # Branch Guide — `feat/agent` (Teammate 2: AI Agent & x402 Merchant)
 
-## 1. Setup Your Git Branch
+## 1. Switch to Your Pre-Created Git Branch
 ```bash
-git checkout -b feat/agent
+git fetch origin
+git checkout feat/agent
 ```
 **Rule:** Work **only** inside the `agent/` folder so merging into `main` produces zero conflicts with `relayer/` and `web/`.
+**Fastest start:** Open `agent/PROMPT_START.md` — it already has the complete ChileDAO Step 5 prompt + `agent/spec.md` combined into one copy-paste prompt!
 
 ---
 

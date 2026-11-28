@@ -1,10 +1,12 @@
 # Branch Guide — `feat/relayer` (Teammate 1: Relayer Guardian)
 
-## 1. Setup Your Git Branch
+## 1. Switch to Your Pre-Created Git Branch
 ```bash
-git checkout -b feat/relayer
+git fetch origin
+git checkout feat/relayer
 ```
 **Rule:** Work **only** inside the `relayer/` folder so merging into `main` produces zero conflicts with `agent/` and `web/`.
+**Fastest start:** Open `relayer/PROMPT_START.md` — it already has the complete ChileDAO Step 5 prompt + `relayer/spec.md` combined into one copy-paste prompt!
 
 ---
 

@@ -1,10 +1,12 @@
 # Branch Guide — `feat/web` (Teammate 3: Web Console & Vercel Deploy)
 
-## 1. Setup Your Git Branch
+## 1. Switch to Your Pre-Created Git Branch
 ```bash
-git checkout -b feat/web
+git fetch origin
+git checkout feat/web
 ```
 **Rule:** Work **only** inside the `web/` folder so merging into `main` produces zero conflicts with `relayer/` and `agent/`.
+**Fastest start:** Open `web/PROMPT_START.md` — it already has the complete ChileDAO Step 5 prompt + `web/spec.md` + `Program ID` + `idl.json` combined into one copy-paste prompt!
 
 ---
 

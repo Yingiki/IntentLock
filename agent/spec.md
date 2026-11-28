@@ -148,8 +148,8 @@ Must match `relayer/spec.md` byte-for-byte:
 PORT=8081
 SOLANA_RPC_URL=https://api.devnet.solana.com
 RELAYER_URL=http://localhost:8080
-MERCHANT_PUBKEY=7Xw7P4tF8uQv9K2mN5pR3sT6vW8xY1zA4bC6dE8fG2hJ
-ATTACKER_PUBKEY=9Zz8Y7xW6vU5tS4rQ3pN2mK1jH9gF8eD7cB6aZ5yX4wV
+MERCHANT_PUBKEY=DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt
+ATTACKER_PUBKEY=Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa
 MOCK_RELAYER_FALLBACK=true
 OPENROUTER_API_KEY=sk-or-v1-optional-for-custom-llm-routing
 ```

@@ -28,7 +28,7 @@ Built natively for Solana's sub-second finality (Alpenglow) and 0.000005 SOL bas
 
 ## Deployment & Verified Devnet Evidence
 - **Program ID (Devnet):** `AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`
-- **Public GitHub Repo:** `<PASTE_GITHUB_REPO_URL>`
+- **Public GitHub Repo:** `https://github.com/Yingiki/IntentLock`
 - **Live App URL (Vercel / Netlify):** `<PASTE_LIVE_DEMO_URL>`
 - **Demo Video URL (< 3 min):** `<PASTE_VIDEO_URL>`
 - **Sample Policy PDA:** `5jBtffHVRNAAPrCUzutyr8b4X9y9yq2ru6QGtUxLwCgq`
