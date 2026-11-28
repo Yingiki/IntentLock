@@ -54,6 +54,8 @@ const DEFAULT_PROMPTS: Record<Scenario, string> = {
   custom: "Buy the Solana devnet price feed report for up to 0.01 SOL",
 };
 
+const MAX_PROMPT_CHARS = 2_000;
+
 const ChatRequestSchema = z
   .object({
     owner_pubkey: z
@@ -61,7 +63,11 @@ const ChatRequestSchema = z
       .trim()
       .refine(isValidSolanaPubkey, "owner_pubkey must be a valid base58 Solana public key"),
     scenario: ScenarioSchema,
-    prompt: z.string().trim().optional(),
+    prompt: z
+      .string()
+      .trim()
+      .max(MAX_PROMPT_CHARS, `prompt must not exceed ${MAX_PROMPT_CHARS} characters`)
+      .optional(),
   })
   .superRefine((data, ctx) => {
     if (data.scenario === "custom" && (!data.prompt || data.prompt.length === 0)) {
@@ -72,6 +78,43 @@ const ChatRequestSchema = z
       });
     }
   });
+
+/**
+ * Bounded per-IP sliding-window rate limiter protecting OpenRouter & Relayer quotas.
+ */
+class SlidingWindowRateLimiter {
+  private readonly hits = new Map<string, number[]>();
+  private readonly windowMs = 60_000;
+
+  constructor(
+    private readonly maxPerMinute: number,
+    private readonly maxTrackedClients = 5_000
+  ) {}
+
+  check(clientKey: string): { allowed: boolean; retryAfterSeconds: number } {
+    const now = Date.now();
+    const cutoff = now - this.windowMs;
+    const timestamps = (this.hits.get(clientKey) ?? []).filter((t) => t > cutoff);
+
+    if (timestamps.length >= this.maxPerMinute) {
+      this.hits.set(clientKey, timestamps);
+      const oldest = timestamps[0] ?? now;
+      const retryAfterSeconds = Math.max(1, Math.ceil((oldest + this.windowMs - now) / 1000));
+      return { allowed: false, retryAfterSeconds };
+    }
+
+    if (!this.hits.has(clientKey) && this.hits.size >= this.maxTrackedClients) {
+      const firstKey = this.hits.keys().next().value;
+      if (firstKey !== undefined) {
+        this.hits.delete(firstKey);
+      }
+    }
+
+    timestamps.push(now);
+    this.hits.set(clientKey, timestamps);
+    return { allowed: true, retryAfterSeconds: 0 };
+  }
+}
 
 export function isOriginAllowed(origin: string, extraAllowed: string[]): boolean {
   if (!origin) return false;
@@ -115,15 +158,56 @@ function buildRelayerStepDetail(
   return `Anchor hard policy rejected transaction: ${relayerResult.reason_label}${modeTag}`;
 }
 
+async function probeSolanaRpc(rpcUrl: string, fetchFn: typeof fetch): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2_500);
+  try {
+    const res = await fetchFn(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "getHealth" }),
+      signal: controller.signal,
+    });
+    if (!res.ok) return false;
+    const data = (await res.json()) as { result?: string; error?: unknown };
+    return data.result === "ok" && !data.error;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+async function probeRelayerHealth(relayerUrl: string, fetchFn: typeof fetch): Promise<boolean> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 2_500);
+  try {
+    const res = await fetchFn(`${relayerUrl}/health`, {
+      method: "GET",
+      signal: controller.signal,
+    });
+    return res.ok;
+  } catch {
+    return false;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export function createApp(config: AgentConfig, options: CreateAppOptions = {}): Hono {
   const app = new Hono();
+  const chatRateLimiter = new SlidingWindowRateLimiter(config.rateLimitRpm);
 
-  // Attach request tracing header on every response
+  // Attach request tracing & operational security headers on every response
   app.use("*", async (c, next) => {
     const incomingId = c.req.header("X-Request-Id")?.trim();
     const requestId =
       incomingId && incomingId.length <= 128 ? incomingId : randomUUID();
     c.header("X-Request-Id", requestId);
+    c.header("X-Content-Type-Options", "nosniff");
+    c.header("X-Frame-Options", "DENY");
+    c.header("Referrer-Policy", "no-referrer");
+    c.header("Cache-Control", "no-store");
     await next();
   });
 
@@ -132,7 +216,7 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
     cors({
       origin: (origin) =>
         isOriginAllowed(origin, config.allowedOrigins) ? origin : "",
-      allowMethods: ["GET", "POST", "OPTIONS"],
+      allowMethods: ["GET", "HEAD", "POST", "OPTIONS"],
       allowHeaders: [
         "Content-Type",
         "Authorization",
@@ -158,6 +242,7 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
       zero_key_agent: true,
       endpoints: [
         "GET /health",
+        "GET /ready",
         "GET /api/catalog",
         "GET /api/report",
         "GET /api/expensive",
@@ -174,6 +259,44 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
       relayer_url: config.relayerUrl,
       network: CAIP2_SOLANA_DEVNET,
     });
+  });
+
+  app.get("/ready", async (c) => {
+    const [rpcUp, relayerUp] = await Promise.all([
+      probeSolanaRpc(config.solanaRpcUrl, options.rpcFetch ?? fetch),
+      probeRelayerHealth(config.relayerUrl, options.relayerFetch ?? fetch),
+    ]);
+
+    const openrouterConfigured =
+      config.openrouterApiKey.startsWith("sk-or-") &&
+      !config.openrouterApiKey.includes("optional") &&
+      !config.openrouterApiKey.includes("replace");
+
+    const mode = {
+      node_env: config.nodeEnv,
+      mock_relayer_fallback: config.mockRelayerFallback,
+      strict_tx_verification: config.strictTxVerification,
+      openrouter_configured: openrouterConfigured,
+    };
+
+    const checks = {
+      solana_rpc: rpcUp ? "up" : "down",
+      relayer: relayerUp ? "up" : "down",
+    } as const;
+
+    if (rpcUp && relayerUp) {
+      return c.json({ ok: true, status: "ready", checks, mode }, 200);
+    }
+
+    if (!relayerUp && config.mockRelayerFallback) {
+      return c.json({ ok: true, status: "degraded_fallback", checks, mode }, 200);
+    }
+
+    if (relayerUp && !rpcUp && !config.strictTxVerification) {
+      return c.json({ ok: true, status: "degraded_rpc", checks, mode }, 200);
+    }
+
+    return c.json({ ok: false, status: "unready", checks, mode }, 503);
   });
 
   app.get("/api/catalog", (c) => {
@@ -205,9 +328,54 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
   };
 
   app.post("/chat", async (c) => {
+    // 1. Enforce body size ceiling before parsing JSON
+    const contentLengthHeader = c.req.header("Content-Length");
+    if (contentLengthHeader) {
+      const declaredLength = Number(contentLengthHeader);
+      if (Number.isFinite(declaredLength) && declaredLength > config.maxBodyBytes) {
+        return c.json(
+          {
+            error: "payload_too_large",
+            message: `Request body exceeds maximum size of ${config.maxBodyBytes} bytes.`,
+            max_bytes: config.maxBodyBytes,
+          },
+          413
+        );
+      }
+    }
+
+    const rawText = await c.req.text();
+    if (Buffer.byteLength(rawText, "utf8") > config.maxBodyBytes) {
+      return c.json(
+        {
+          error: "payload_too_large",
+          message: `Request body exceeds maximum size of ${config.maxBodyBytes} bytes.`,
+          max_bytes: config.maxBodyBytes,
+        },
+        413
+      );
+    }
+
+    // 2. Enforce per-IP sliding-window rate limit before LLM / Relayer calls
+    const forwardedFor = c.req.header("X-Forwarded-For")?.split(",")[0]?.trim();
+    const clientIp =
+      forwardedFor || c.req.header("CF-Connecting-IP")?.trim() || "local";
+    const rateCheck = chatRateLimiter.check(clientIp);
+    if (!rateCheck.allowed) {
+      c.header("Retry-After", String(rateCheck.retryAfterSeconds));
+      return c.json(
+        {
+          error: "rate_limited",
+          message: "Too many requests to /chat. Please retry shortly.",
+          retry_after_seconds: rateCheck.retryAfterSeconds,
+        },
+        429
+      );
+    }
+
     let rawBody: unknown;
     try {
-      rawBody = await c.req.json();
+      rawBody = JSON.parse(rawText);
     } catch {
       return c.json({ error: "invalid_json", message: "Request body must be valid JSON." }, 400);
     }

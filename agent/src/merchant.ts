@@ -141,6 +141,11 @@ export function registerMerchantRoutes(
   const replayGuard = options.replayGuard ?? new SignatureReplayGuard();
 
   const handleMerchantGet = async (c: Context, spec: MerchantResourceSpec) => {
+    const existingVary = c.res.headers.get("Vary");
+    c.header(
+      "Vary",
+      existingVary ? `${existingVary}, ${HEADER_PAYMENT_SIGNATURE}` : HEADER_PAYMENT_SIGNATURE
+    );
     const encodedChallenge = encodePaymentRequired(spec.challenge);
     const sigHeader = c.req.header(HEADER_PAYMENT_SIGNATURE);
 

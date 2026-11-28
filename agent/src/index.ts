@@ -8,8 +8,13 @@ const app = createApp(config);
 
 const logStartup = () => {
   console.log(
-    `[intentlock-agent] listening on http://0.0.0.0:${config.port} | network=${CAIP2_SOLANA_DEVNET} | relayer=${config.relayerUrl} | fallback=${config.mockRelayerFallback} | strict_tx=${config.strictTxVerification}`
+    `[intentlock-agent] listening on http://0.0.0.0:${config.port} | env=${config.nodeEnv} | network=${CAIP2_SOLANA_DEVNET} | relayer=${config.relayerUrl} | fallback=${config.mockRelayerFallback} | strict_tx=${config.strictTxVerification}`
   );
+  if (config.nodeEnv === "production" && config.mockRelayerFallback) {
+    console.warn(
+      "[intentlock-agent] WARNING: MOCK_RELAYER_FALLBACK=true is active in NODE_ENV=production (standalone demo mode). Set MOCK_RELAYER_FALLBACK=false when connected to the live Relayer Guardian."
+    );
+  }
 };
 
 interface BunServerHandle {
