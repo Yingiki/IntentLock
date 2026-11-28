@@ -16,6 +16,9 @@ import {
   type PaymentSignaturePayload,
 } from "../src/x402.js";
 
+const encodeBase64Raw = (obj: unknown) =>
+  Buffer.from(JSON.stringify(obj), "utf8").toString("base64");
+
 describe("x402 v2 header encoding & decoding", () => {
   test("exports frozen header names and Solana Devnet CAIP-2 ID", () => {
     expect(CAIP2_SOLANA_DEVNET).toBe("solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1");
@@ -78,6 +81,37 @@ describe("x402 v2 header encoding & decoding", () => {
       decodePaymentSignature(Buffer.from(JSON.stringify({ txSignature: "" })).toString("base64"))
     ).toThrow();
     expect(() => decodePaymentResponse(Buffer.from("{").toString("base64"))).toThrow();
+  });
+
+  test("rejects invalid Solana pubkeys and unsafe integer lamports in x402 headers", () => {
+    // 32-char string with invalid base58 characters ('0', 'O', 'I', 'l')
+    const badRecipient = encodeBase64Raw({
+      version: 2,
+      network: CAIP2_SOLANA_DEVNET,
+      asset: "SOL",
+      amountLamports: "10000000",
+      recipient: "0000000000000000000000000000000O",
+      description: "Bad pubkey test",
+    });
+    expect(() => decodePaymentRequired(badRecipient)).toThrow();
+
+    // Exceeds JS safe integer / u64 safety bound
+    const hugeAmount = encodeBase64Raw({
+      version: 2,
+      network: CAIP2_SOLANA_DEVNET,
+      asset: "SOL",
+      amountLamports: "999999999999999999999999",
+      recipient: "DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt",
+      description: "Overflow test",
+    });
+    expect(() => decodePaymentRequired(hugeAmount)).toThrow();
+
+    // Invalid payerVault pubkey in PAYMENT-SIGNATURE
+    const badVault = encodeBase64Raw({
+      txSignature: "mock_exec_123456",
+      payerVault: "not-a-valid-solana-vault-pubkey",
+    });
+    expect(() => decodePaymentSignature(badVault)).toThrow();
   });
 
   test("formats lamports to readable SOL amounts", () => {

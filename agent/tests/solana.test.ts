@@ -152,14 +152,41 @@ describe("Solana read-only PDA derivation & Devnet tx verification", () => {
     expect(missingTx.valid).toBe(false);
   });
 
-  test("live Solana Devnet RPC check verifies confirmed IntentLock transaction", async () => {
+  test("live Solana Devnet RPC check verifies confirmed IntentLock transaction & exact recipient balance delta", async () => {
+    // Verified Devnet tx recipient (2yrKmqe... received exactly +10_000_000 lamports from Vault PDA)
+    const txRecipient = "2yrKmqeH7iGBZr9NC79Ain1xSDde4i2s9WE2AmeoVybV";
     const res = await verifyPaymentSignature({
       txSignature: VERIFIED_DEVNET_TX,
       rpcUrl: "https://api.devnet.solana.com",
       mockFallbackEnabled: false,
+      expectedRecipient: txRecipient,
+      expectedAmountLamports: 10_000_000,
+      strictTransferCheck: true,
     });
     expect(res.valid).toBe(true);
     expect(res.mode).toBe("rpc");
+
+    // Same real Devnet tx MUST FAIL if merchant expects a higher amount (0.10 SOL > 0.01 SOL paid)
+    const underpaid = await verifyPaymentSignature({
+      txSignature: VERIFIED_DEVNET_TX,
+      rpcUrl: "https://api.devnet.solana.com",
+      mockFallbackEnabled: false,
+      expectedRecipient: txRecipient,
+      expectedAmountLamports: 100_000_000,
+      strictTransferCheck: true,
+    });
+    expect(underpaid.valid).toBe(false);
+
+    // Same real Devnet tx MUST FAIL if merchant expects a different recipient
+    const wrongRecipient = await verifyPaymentSignature({
+      txSignature: VERIFIED_DEVNET_TX,
+      rpcUrl: "https://api.devnet.solana.com",
+      mockFallbackEnabled: false,
+      expectedRecipient: SAMPLE_OWNER,
+      expectedAmountLamports: 10_000_000,
+      strictTransferCheck: true,
+    });
+    expect(wrongRecipient.valid).toBe(false);
 
     const fake = await verifyPaymentSignature({
       txSignature: "1111111111111111111111111111111111111111111111111111111111111111",
@@ -167,7 +194,7 @@ describe("Solana read-only PDA derivation & Devnet tx verification", () => {
       mockFallbackEnabled: false,
     });
     expect(fake.valid).toBe(false);
-  }, 15_000);
+  }, 20_000);
 
   test("enforces zero-key invariant: agent/src never imports or uses Keypair or private keys", () => {
     const srcDir = join(import.meta.dir, "..", "src");

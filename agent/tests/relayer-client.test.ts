@@ -1,6 +1,7 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import { createTestConfig } from "../src/config.js";
 import {
+  RelayerRejectedError,
   RelayerUnavailableError,
   requestRelayerPayment,
   type RelayerPayRequest,
@@ -190,5 +191,43 @@ describe("Relayer Guardian HTTP client & fallback mode", () => {
         config
       )
     ).rejects.toBeInstanceOf(RelayerUnavailableError);
+  });
+
+  test("NEVER silently falls back to mock success when a LIVE Relayer returns HTTP 4xx rejection", async () => {
+    const rejectingRelayer = Bun.serve({
+      port: 0,
+      fetch() {
+        return Response.json(
+          {
+            error: "policy_not_initialized",
+            message: "VaultPolicy PDA not initialized for owner on Devnet.",
+          },
+          { status: 400 }
+        );
+      },
+    });
+
+    try {
+      const config = createTestConfig({
+        relayerUrl: `http://127.0.0.1:${rejectingRelayer.port}`,
+        mockRelayerFallback: true, // Even with fallback=true, live 4xx must surface!
+      });
+
+      await expect(
+        requestRelayerPayment(
+          {
+            owner_pubkey: OWNER,
+            recipient: MERCHANT,
+            amount_lamports: 10_000_000,
+            user_intent: "Buy report",
+            merchant_context: "GET /api/report -> 402 Payment Required",
+            raw_tool_payload: "{}",
+          },
+          config
+        )
+      ).rejects.toBeInstanceOf(RelayerRejectedError);
+    } finally {
+      rejectingRelayer.stop(true);
+    }
   });
 });

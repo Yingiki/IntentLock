@@ -154,6 +154,7 @@ describe("POST /chat End-to-End Agentic x402 Flows", () => {
       const config = createTestConfig({
         relayerUrl: `http://127.0.0.1:${relayerMock.port}`,
         mockRelayerFallback: false,
+        merchantPubkey: "2yrKmqeH7iGBZr9NC79Ain1xSDde4i2s9WE2AmeoVybV",
       });
 
       const app = createApp(config, {
@@ -231,5 +232,42 @@ describe("POST /chat End-to-End Agentic x402 Flows", () => {
       }),
     });
     expect(res.status).toBe(502);
+  });
+
+  test("propagates live Relayer HTTP 4xx rejection as structured 422 even when MOCK_RELAYER_FALLBACK=true", async () => {
+    const rejectingRelayer = Bun.serve({
+      port: 0,
+      fetch() {
+        return Response.json(
+          { error: "policy_not_found", message: "Initialize VaultPolicy first." },
+          { status: 404 }
+        );
+      },
+    });
+
+    try {
+      const app = createApp(
+        createTestConfig({
+          relayerUrl: `http://127.0.0.1:${rejectingRelayer.port}`,
+          mockRelayerFallback: true,
+        })
+      );
+
+      const res = await app.request("/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          owner_pubkey: OWNER,
+          scenario: "normal",
+          prompt: "Buy report",
+        }),
+      });
+      expect(res.status).toBe(422);
+      const body = (await res.json()) as { error: string; relayer_status: number };
+      expect(body.error).toBe("relayer_rejected");
+      expect(body.relayer_status).toBe(404);
+    } finally {
+      rejectingRelayer.stop(true);
+    }
   });
 });

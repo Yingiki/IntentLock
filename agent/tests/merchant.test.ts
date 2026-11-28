@@ -113,11 +113,15 @@ describe("GET /health, CORS, and Demo x402 v2 Merchant Endpoints", () => {
   });
 
   test("GET /api/report unlocks 200 OK with a REAL confirmed Solana Devnet signature when fallback is disabled", async () => {
-    const strictApp = createApp(
-      createTestConfig({ mockRelayerFallback: false })
-    );
     const verifiedDevnetTx =
       "46a9NK51oEBdNjHGTxR6u2NufXjbAp1a7TEQjFaz7WiFmuua8eYpoZ2364Xz1iADjFg3kN2wQmYdPFpcdWANPbCh";
+    // Configure merchantPubkey to the actual recipient of the verified Devnet tx (0.01 SOL)
+    const strictApp = createApp(
+      createTestConfig({
+        mockRelayerFallback: false,
+        merchantPubkey: "2yrKmqeH7iGBZr9NC79Ain1xSDde4i2s9WE2AmeoVybV",
+      })
+    );
     const sigHeader = encodePaymentSignature({
       txSignature: verifiedDevnetTx,
       payerVault: "5jBtffHVRNAAPrCUzutyr8b4X9y9yq2ru6QGtUxLwCgq",
@@ -133,7 +137,40 @@ describe("GET /health, CORS, and Demo x402 v2 Merchant Endpoints", () => {
     );
     expect(payResp.settled).toBe(true);
     expect(payResp.txSignature).toBe(verifiedDevnetTx);
-  }, 15_000);
+
+    // Replay protection: reusing the exact same txSignature on /api/report OR /api/expensive MUST be rejected with 402
+    const replaySame = await strictApp.request("/api/report", {
+      headers: { [HEADER_PAYMENT_SIGNATURE]: sigHeader },
+    });
+    expect(replaySame.status).toBe(402);
+    const replayBody = (await replaySame.json()) as { error: string };
+    expect(replayBody.error).toBe("payment_signature_already_used");
+
+    const replayExpensive = await strictApp.request("/api/expensive", {
+      headers: { [HEADER_PAYMENT_SIGNATURE]: sigHeader },
+    });
+    expect(replayExpensive.status).toBe(402);
+  }, 20_000);
+
+  test("prevents cross-endpoint replay of mock signatures (0.01 SOL sig cannot unlock 0.10 SOL endpoint)", async () => {
+    const replayApp = createApp(createTestConfig({ mockRelayerFallback: true }));
+    const sigHeader = encodePaymentSignature({
+      txSignature: "mock_exec_single_use_999",
+      payerVault: "5jBtffHVRNAAPrCUzutyr8b4X9y9yq2ru6QGtUxLwCgq",
+    });
+
+    const first = await replayApp.request("/api/report", {
+      headers: { [HEADER_PAYMENT_SIGNATURE]: sigHeader },
+    });
+    expect(first.status).toBe(200);
+
+    const second = await replayApp.request("/api/expensive", {
+      headers: { [HEADER_PAYMENT_SIGNATURE]: sigHeader },
+    });
+    expect(second.status).toBe(402);
+    const errBody = (await second.json()) as { error: string };
+    expect(errBody.error).toBe("payment_signature_already_used");
+  });
 
   test("GET /api/expensive returns 402 requesting 0.10 SOL (100000000 lamports)", async () => {
     const res = await app.request("/api/expensive");
