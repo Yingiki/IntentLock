@@ -291,4 +291,57 @@ describe("Relayer Guardian HTTP client & fallback mode", () => {
     expect(suspiciousAmount.result.pending_pda).not.toBe(drift.result.pending_pda);
     expect(mismatch.result.pending_pda).not.toBe(drift.result.pending_pda);
   });
+
+  test("honors configurable relayerTimeoutMs and aborts cleanly when Relayer exceeds ceiling", async () => {
+    const slowRelayer = Bun.serve({
+      port: 0,
+      async fetch() {
+        await new Promise((r) => setTimeout(r, 150));
+        return Response.json(nextMockResponse);
+      },
+    });
+
+    try {
+      const tightConfig = createTestConfig({
+        relayerUrl: `http://127.0.0.1:${slowRelayer.port}`,
+        relayerTimeoutMs: 40,
+        mockRelayerFallback: false,
+      });
+
+      await expect(
+        requestRelayerPayment(
+          {
+            owner_pubkey: OWNER,
+            recipient: MERCHANT,
+            amount_lamports: 10_000_000,
+            user_intent: "Buy report",
+            merchant_context: "GET /api/report -> 402 Payment Required",
+            raw_tool_payload: "{}",
+          },
+          tightConfig
+        )
+      ).rejects.toBeInstanceOf(RelayerUnavailableError);
+
+      const generousConfig = createTestConfig({
+        relayerUrl: `http://127.0.0.1:${slowRelayer.port}`,
+        relayerTimeoutMs: 1_000,
+        mockRelayerFallback: false,
+      });
+
+      const ok = await requestRelayerPayment(
+        {
+          owner_pubkey: OWNER,
+          recipient: MERCHANT,
+          amount_lamports: 10_000_000,
+          user_intent: "Buy report",
+          merchant_context: "GET /api/report -> 402 Payment Required",
+          raw_tool_payload: "{}",
+        },
+        generousConfig
+      );
+      expect(ok.usedFallback).toBe(false);
+    } finally {
+      slowRelayer.stop(true);
+    }
+  });
 });

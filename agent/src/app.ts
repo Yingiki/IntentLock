@@ -160,7 +160,7 @@ function buildRelayerStepDetail(
 
 async function probeSolanaRpc(rpcUrl: string, fetchFn: typeof fetch): Promise<boolean> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2_500);
+  const timeout = setTimeout(() => controller.abort(), 6_000);
   try {
     const res = await fetchFn(rpcUrl, {
       method: "POST",
@@ -180,7 +180,7 @@ async function probeSolanaRpc(rpcUrl: string, fetchFn: typeof fetch): Promise<bo
 
 async function probeRelayerHealth(relayerUrl: string, fetchFn: typeof fetch): Promise<boolean> {
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 2_500);
+  const timeout = setTimeout(() => controller.abort(), 8_000);
   try {
     const res = await fetchFn(`${relayerUrl}/health`, {
       method: "GET",

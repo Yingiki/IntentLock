@@ -196,6 +196,119 @@ describe("Solana read-only PDA derivation & Devnet tx verification", () => {
     expect(fake.valid).toBe(false);
   }, 20_000);
 
+  test("retries transient Devnet RPC propagation lag (missing status -> processed -> confirmed + delayed getTransaction)", async () => {
+    let statusCalls = 0;
+    let txCalls = 0;
+    const recipient = "DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt";
+
+    const laggingRpcFetch: typeof fetch = async (_input, init) => {
+      const body = JSON.parse(String(init?.body ?? "{}")) as { method?: string };
+      if (body.method === "getSignatureStatuses") {
+        statusCalls++;
+        if (statusCalls === 1) {
+          // Attempt 1: RPC node B has not indexed the slot yet
+          return Response.json({ jsonrpc: "2.0", id: 1, result: { value: [null] } });
+        }
+        if (statusCalls === 2) {
+          // Attempt 2: RPC node B sees "processed" but not yet "confirmed"
+          return Response.json({
+            jsonrpc: "2.0",
+            id: 1,
+            result: {
+              value: [{ slot: 100, confirmations: 0, err: null, confirmationStatus: "processed" }],
+            },
+          });
+        }
+        // Attempt 3+: confirmed!
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            value: [{ slot: 100, confirmations: 2, err: null, confirmationStatus: "confirmed" }],
+          },
+        });
+      }
+
+      if (body.method === "getTransaction") {
+        txCalls++;
+        if (txCalls === 1) {
+          // Attempt 3: getSignatureStatuses is confirmed, but getTransaction ledger index is still null
+          return Response.json({ jsonrpc: "2.0", id: 1, result: null });
+        }
+        // Attempt 4: full transaction indexed with +10_000_000 lamports to recipient
+        return Response.json({
+          jsonrpc: "2.0",
+          id: 1,
+          result: {
+            meta: {
+              err: null,
+              preBalances: [50_000_000, 0],
+              postBalances: [39_995_000, 10_000_000],
+            },
+            transaction: {
+              message: {
+                accountKeys: ["As26p5iXQ85JcbbWS8W7vFFtfiK4fACFezbsndHTKMAf", recipient],
+              },
+            },
+          },
+        });
+      }
+
+      return new Response("Unexpected RPC method", { status: 400 });
+    };
+
+    const res = await verifyPaymentSignature({
+      txSignature: "5freshlyConfirmedSig",
+      rpcUrl: "https://mock-rpc.local",
+      mockFallbackEnabled: false,
+      expectedRecipient: recipient,
+      expectedAmountLamports: 10_000_000,
+      strictTransferCheck: true,
+      fetchFn: laggingRpcFetch,
+      maxRetries: 3,
+      retryDelayMs: 5,
+    });
+
+    expect(res.valid).toBe(true);
+    expect(res.mode).toBe("rpc");
+    expect(res.observedRecipientDeltaLamports).toBe(10_000_000);
+    expect(statusCalls).toBe(4);
+    expect(txCalls).toBe(2);
+  });
+
+  test("does NOT retry deterministic on-chain failures even when maxRetries > 0", async () => {
+    let calls = 0;
+    const failedOnceFetch: typeof fetch = async () => {
+      calls++;
+      return Response.json({
+        jsonrpc: "2.0",
+        id: 1,
+        result: {
+          value: [
+            {
+              slot: 999,
+              confirmations: 3,
+              err: { InstructionError: [0, { Custom: 6005 }] },
+              confirmationStatus: "confirmed",
+            },
+          ],
+        },
+      });
+    };
+
+    const res = await verifyPaymentSignature({
+      txSignature: "5deterministicFailSig",
+      rpcUrl: "https://mock-rpc.local",
+      mockFallbackEnabled: false,
+      fetchFn: failedOnceFetch,
+      maxRetries: 3,
+      retryDelayMs: 5,
+    });
+
+    expect(res.valid).toBe(false);
+    expect(calls).toBe(1);
+  });
+
   test("enforces zero-key invariant: agent/src never imports or uses Keypair or private keys", () => {
     const srcDir = join(import.meta.dir, "..", "src");
     const files = readdirSync(srcDir).filter((f) => f.endsWith(".ts"));

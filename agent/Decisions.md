@@ -252,3 +252,19 @@ Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis 
    - Added `agent/.dockerignore`, switched `Dockerfile` to non-root `USER bun` with `--chown=bun:bun`, declared `"engines": { "node": ">=20.0.0" }`, and added a fresh-checkout `dist/` compilation + execution test.
 6. **Operational Verdict:** **READY FOR OPERATIONAL DEPLOYMENT** (55/55 automated tests passing across 8 suites, 318 assertions, compiled `dist/index.js` verified live in `NODE_ENV=production`).
 
+---
+
+## ADR-009: Devnet RPC Propagation Backoff & Render Cold-Start Timeout Alignment (Iteration 5)
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Live Integration Risks Identified
+1. **Load-Balanced Devnet RPC Propagation Race (`Case 1`):** Immediately after `relayer/` confirms `execute_payment` on `https://api.devnet.solana.com`, `agent/` retries `/api/report` within milliseconds and queries `getSignatureStatuses` + `getTransaction`. Across Solana's public Devnet load balancer, another backend node can return `null` or `"processed"` for `400ms–2s` before indexing the confirmed slot.
+2. **Render Cold-Start & Upstream Confirmation Latency:** With cloud deployment targeting **Render** (and `web/` allowing up to `45,000 ms` on `POST /chat`), a hardcoded `12,000 ms` timeout on `POST ${RELAYER_URL}/pay` risked premature `502` aborts during container wake-up + OpenRouter `baseten/bison-1` evaluation + Devnet block confirmation.
+
+### Decisions
+1. **Bounded Stepped Retry on Transient RPC States (`src/solana.ts`):** `verifyPaymentSignature` now retries up to `3` times (`450ms -> 900ms -> 1350ms` stepped backoff on live RPC; `0` retries by default when `fetchFn` is mocked unless overridden) **only** on transient states (`null` status, `"processed"` status, `null` `getTransaction` result, or transient RPC network error), while failing **immediately on attempt 1** for deterministic on-chain errors (`err !== null`), wrong recipient, or underpaid balance deltas.
+2. **Configurable `RELAYER_TIMEOUT_MS=35000` (`src/config.ts`, `src/relayer-client.ts`, `src/app.ts`):** Raised default Relayer `POST /pay` timeout from `12s` to `35s` (bounded `1..120000` ms, safely under `web/`'s `45s` ceiling) and widened `/ready` upstream health probes (`6s` RPC / `8s` Relayer).
+
+

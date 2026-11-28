@@ -150,4 +150,4 @@ Revisión integral contra `agent/spec.md`, `relayer/spec.md`, `web/spec.md`, `Pr
 | Contenedor No-Root, `.dockerignore` y Artefacto `dist/` | ✅ Cumplido | `USER bun`, `HEALTHCHECK`, `.dockerignore` blindado y test de `dist/` limpio en *fresh checkout*. |
 | Higiene de Secretos y Git | ✅ Cumplido | Sin `push`/`pull`, `agent/.env` ignorado, escaneo de historial Git 100% libre de claves reales. |
 
-> **Veredicto Final:** **SISTEMA APTO Y VALIDADO PARA DESPLIEGUE OPERATIVO.** Todas las pruebas (55/55) y validaciones de artefacto compilado en producción se encuentran aprobadas.
+> **Veredicto Final:** **SISTEMA APTO Y VALIDADO PARA DESPLIEGUE OPERATIVO.** Todas las pruebas (58/58) y validaciones de artefacto compilado en producción se encuentran aprobadas, incluyendo la Iteración 5 (`ADR-009`: reintentos acotados con *backoff* ante lag de propagación RPC en `api.devnet.solana.com` y `RELAYER_TIMEOUT_MS=35000` alineado con Render y `web/`).

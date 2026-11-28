@@ -16,6 +16,16 @@ describe("Operational Deployment Readiness (Iteration 4)", () => {
     const prodDefaultCfg = loadConfig({ NODE_ENV: "production" });
     expect(prodDefaultCfg.nodeEnv).toBe("production");
     expect(prodDefaultCfg.mockRelayerFallback).toBe(false);
+    expect(prodDefaultCfg.relayerTimeoutMs).toBe(35_000);
+
+    const customTimeoutCfg = loadConfig({
+      NODE_ENV: "production",
+      RELAYER_TIMEOUT_MS: "40000",
+    });
+    expect(customTimeoutCfg.relayerTimeoutMs).toBe(40_000);
+    expect(() => loadConfig({ RELAYER_TIMEOUT_MS: "200000" })).toThrow(
+      /RELAYER_TIMEOUT_MS/i
+    );
 
     const prodExplicitDemoCfg = loadConfig({
       NODE_ENV: "production",

@@ -237,7 +237,7 @@ export async function requestRelayerPayment(
 
   try {
     const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 12_000);
+    const timeout = setTimeout(() => controller.abort(), config.relayerTimeoutMs);
     const response = await fetchFn(targetUrl, {
       method: "POST",
       headers: {

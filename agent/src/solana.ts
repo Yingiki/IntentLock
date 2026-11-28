@@ -58,6 +58,15 @@ export interface VerifySignatureOptions {
   expectedAmountLamports?: number;
   strictTransferCheck?: boolean;
   fetchFn?: typeof fetch;
+  /**
+   * Maximum retries when a freshly confirmed Devnet signature has not yet
+   * propagated across load-balanced RPC nodes (defaults to 3 on live RPC, 0 when fetchFn is mocked).
+   */
+  maxRetries?: number;
+  /**
+   * Base backoff delay in ms between propagation retries (stepped: delay * (attempt + 1)).
+   */
+  retryDelayMs?: number;
 }
 
 export interface VerifySignatureResult {
@@ -124,6 +133,11 @@ async function callSolanaRpc<T>(
   }
 }
 
+function sleep(ms: number): Promise<void> {
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 export async function verifyPaymentSignature(
   options: VerifySignatureOptions
 ): Promise<VerifySignatureResult> {
@@ -135,6 +149,8 @@ export async function verifyPaymentSignature(
     expectedAmountLamports,
     strictTransferCheck = Boolean(expectedRecipient && expectedAmountLamports),
     fetchFn = fetch,
+    maxRetries = options.fetchFn ? 0 : 3,
+    retryDelayMs = options.fetchFn ? 0 : 450,
   } = options;
   const sig = txSignature.trim();
 
@@ -154,131 +170,130 @@ export async function verifyPaymentSignature(
     };
   }
 
-  try {
-    const statusData = await callSolanaRpc<SignatureStatusRpcResponse>(
-      rpcUrl,
-      "getSignatureStatuses",
-      [[sig], { searchTransactionHistory: true }],
-      fetchFn
-    );
+  let lastTransientReason = "Transaction signature not found on Solana Devnet";
 
-    if (statusData.error) {
-      return {
-        valid: false,
-        mode: "rejected",
-        reason: statusData.error.message ?? "Solana RPC error",
-      };
+  for (let attempt = 0; attempt <= maxRetries; attempt++) {
+    if (attempt > 0) {
+      await sleep(retryDelayMs * attempt);
     }
 
-    const status = statusData.result?.value?.[0];
-    if (!status) {
-      return {
-        valid: false,
-        mode: "rejected",
-        reason: "Transaction signature not found on Solana Devnet",
-      };
-    }
-
-    if (status.err !== null && status.err !== undefined) {
-      return {
-        valid: false,
-        mode: "rejected",
-        reason: "Transaction failed on-chain",
-      };
-    }
-
-    const isConfirmed =
-      status.confirmationStatus === "confirmed" ||
-      status.confirmationStatus === "finalized" ||
-      status.confirmations === null;
-
-    if (!isConfirmed) {
-      return {
-        valid: false,
-        mode: "rejected",
-        reason: `Transaction confirmation status is ${status.confirmationStatus ?? "unknown"}`,
-      };
-    }
-
-    // Strict on-chain transfer verification via getTransaction when expected recipient & amount are specified
-    if (strictTransferCheck && expectedRecipient && expectedAmountLamports) {
-      const txData = await callSolanaRpc<GetTransactionRpcResponse>(
+    try {
+      const statusData = await callSolanaRpc<SignatureStatusRpcResponse>(
         rpcUrl,
-        "getTransaction",
-        [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }],
+        "getSignatureStatuses",
+        [[sig], { searchTransactionHistory: true }],
         fetchFn
       );
 
-      if (txData.error) {
+      if (statusData.error) {
+        lastTransientReason = statusData.error.message ?? "Solana RPC error";
+        continue;
+      }
+
+      const status = statusData.result?.value?.[0];
+      if (!status) {
+        lastTransientReason = "Transaction signature not found on Solana Devnet";
+        continue;
+      }
+
+      // Deterministic on-chain failure — never retry
+      if (status.err !== null && status.err !== undefined) {
         return {
           valid: false,
           mode: "rejected",
-          reason: txData.error.message ?? "Failed to fetch transaction details from Solana RPC",
+          reason: "Transaction failed on-chain",
         };
       }
 
-      const txResult = txData.result;
-      if (!txResult || !txResult.meta || !txResult.transaction?.message?.accountKeys) {
-        return {
-          valid: false,
-          mode: "rejected",
-          reason: "Confirmed transaction details unavailable on Solana Devnet RPC",
-        };
+      const isConfirmed =
+        status.confirmationStatus === "confirmed" ||
+        status.confirmationStatus === "finalized" ||
+        status.confirmations === null;
+
+      if (!isConfirmed) {
+        lastTransientReason = `Transaction confirmation status is ${status.confirmationStatus ?? "unknown"}`;
+        continue;
       }
 
-      if (txResult.meta.err !== null && txResult.meta.err !== undefined) {
-        return {
-          valid: false,
-          mode: "rejected",
-          reason: "Transaction execution failed on-chain",
-        };
-      }
+      // Strict on-chain transfer verification via getTransaction when expected recipient & amount are specified
+      if (strictTransferCheck && expectedRecipient && expectedAmountLamports) {
+        const txData = await callSolanaRpc<GetTransactionRpcResponse>(
+          rpcUrl,
+          "getTransaction",
+          [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }],
+          fetchFn
+        );
 
-      const keys = txResult.transaction.message.accountKeys.map((entry) =>
-        typeof entry === "string" ? entry : entry.pubkey
-      );
-      const recipientIdx = keys.indexOf(expectedRecipient);
-      if (recipientIdx === -1) {
-        return {
-          valid: false,
-          mode: "rejected",
-          reason: `Expected recipient ${expectedRecipient} not found in transaction accounts`,
-        };
-      }
+        if (txData.error) {
+          lastTransientReason =
+            txData.error.message ?? "Failed to fetch transaction details from Solana RPC";
+          continue;
+        }
 
-      const preBal = txResult.meta.preBalances?.[recipientIdx];
-      const postBal = txResult.meta.postBalances?.[recipientIdx];
-      if (typeof preBal !== "number" || typeof postBal !== "number") {
-        return {
-          valid: false,
-          mode: "rejected",
-          reason: "Missing balance metadata for recipient in transaction",
-        };
-      }
+        const txResult = txData.result;
+        if (!txResult || !txResult.meta || !txResult.transaction?.message?.accountKeys) {
+          lastTransientReason = "Confirmed transaction details unavailable on Solana Devnet RPC";
+          continue;
+        }
 
-      const delta = postBal - preBal;
-      if (delta < expectedAmountLamports) {
+        // Deterministic on-chain failure — never retry
+        if (txResult.meta.err !== null && txResult.meta.err !== undefined) {
+          return {
+            valid: false,
+            mode: "rejected",
+            reason: "Transaction execution failed on-chain",
+          };
+        }
+
+        const keys = txResult.transaction.message.accountKeys.map((entry) =>
+          typeof entry === "string" ? entry : entry.pubkey
+        );
+        const recipientIdx = keys.indexOf(expectedRecipient);
+        if (recipientIdx === -1) {
+          return {
+            valid: false,
+            mode: "rejected",
+            reason: `Expected recipient ${expectedRecipient} not found in transaction accounts`,
+          };
+        }
+
+        const preBal = txResult.meta.preBalances?.[recipientIdx];
+        const postBal = txResult.meta.postBalances?.[recipientIdx];
+        if (typeof preBal !== "number" || typeof postBal !== "number") {
+          return {
+            valid: false,
+            mode: "rejected",
+            reason: "Missing balance metadata for recipient in transaction",
+          };
+        }
+
+        const delta = postBal - preBal;
+        if (delta < expectedAmountLamports) {
+          return {
+            valid: false,
+            mode: "rejected",
+            reason: `Recipient received ${delta} lamports, less than required ${expectedAmountLamports} lamports`,
+            observedRecipientDeltaLamports: delta,
+          };
+        }
+
         return {
-          valid: false,
-          mode: "rejected",
-          reason: `Recipient received ${delta} lamports, less than required ${expectedAmountLamports} lamports`,
+          valid: true,
+          mode: "rpc",
           observedRecipientDeltaLamports: delta,
         };
       }
 
-      return {
-        valid: true,
-        mode: "rpc",
-        observedRecipientDeltaLamports: delta,
-      };
+      return { valid: true, mode: "rpc" };
+    } catch (err) {
+      lastTransientReason =
+        err instanceof Error ? err.message : "Failed to query Solana Devnet RPC";
     }
-
-    return { valid: true, mode: "rpc" };
-  } catch (err) {
-    return {
-      valid: false,
-      mode: "rejected",
-      reason: err instanceof Error ? err.message : "Failed to query Solana Devnet RPC",
-    };
   }
+
+  return {
+    valid: false,
+    mode: "rejected",
+    reason: lastTransientReason,
+  };
 }

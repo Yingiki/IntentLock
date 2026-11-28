@@ -12,12 +12,14 @@ export const DEFAULT_AGENT_LLM_MODEL = "openai/gpt-4o-mini";
 export const DEFAULT_PER_TX_CAP_LAMPORTS = 50_000_000; // 0.05 SOL
 export const DEFAULT_MAX_BODY_BYTES = 16_384; // 16 KB
 export const DEFAULT_RATE_LIMIT_RPM = 60; // 60 requests / minute / IP
+export const DEFAULT_RELAYER_TIMEOUT_MS = 35_000; // 35s (< 45s web timeout; tolerates Render cold-start + Bison 1 + Devnet confirm)
 
 export interface AgentConfig {
   nodeEnv: string;
   port: number;
   solanaRpcUrl: string;
   relayerUrl: string;
+  relayerTimeoutMs: number;
   merchantPubkey: string;
   attackerPubkey: string;
   mockRelayerFallback: boolean;
@@ -97,6 +99,12 @@ export function loadConfig(customEnv?: Record<string, string | undefined>): Agen
     DEFAULT_RATE_LIMIT_RPM,
     10_000
   );
+  const relayerTimeoutMs = parsePositiveInt(
+    "RELAYER_TIMEOUT_MS",
+    env.RELAYER_TIMEOUT_MS,
+    DEFAULT_RELAYER_TIMEOUT_MS,
+    120_000
+  );
 
   const allowedOrigins = (env.ALLOWED_ORIGINS ?? "")
     .split(",")
@@ -132,6 +140,7 @@ export function loadConfig(customEnv?: Record<string, string | undefined>): Agen
     port,
     solanaRpcUrl,
     relayerUrl,
+    relayerTimeoutMs,
     merchantPubkey,
     attackerPubkey,
     mockRelayerFallback: parseBool(env.MOCK_RELAYER_FALLBACK, defaultFallback),
@@ -151,6 +160,7 @@ export function createTestConfig(overrides: Partial<AgentConfig> = {}): AgentCon
     port: 8081,
     solanaRpcUrl: DEFAULT_SOLANA_RPC_URL,
     relayerUrl: DEFAULT_RELAYER_URL,
+    relayerTimeoutMs: DEFAULT_RELAYER_TIMEOUT_MS,
     merchantPubkey: DEFAULT_MERCHANT_PUBKEY,
     attackerPubkey: DEFAULT_ATTACKER_PUBKEY,
     mockRelayerFallback: true,

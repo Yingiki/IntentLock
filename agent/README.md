@@ -63,6 +63,7 @@ curl -s -X POST http://localhost:8081/chat \
 - **Production Environment Variables:**
   - `NODE_ENV=production`
   - `RELAYER_URL=https://<your-deployed-relayer-url>`
+  - `RELAYER_TIMEOUT_MS=35000` *(default `35000` ms — tolerates Render cold-start + Bison 1 + Devnet tx confirmation while staying under `web/`'s `45000` ms timeout)*
   - `MOCK_RELAYER_FALLBACK=false` *(defaults fail-closed to `false` in `NODE_ENV=production`; set `true` only for standalone demo mode without a live Relayer)*
   - `STRICT_TX_VERIFICATION=true`
   - `OPENROUTER_API_KEY=sk-or-v1-...`
