@@ -146,3 +146,26 @@ When an AI agent encounters an **unverified** third-party Solana program with no
 - **Do NOT block the hackathon MVP** trying to reverse-engineer sBPF bytecode inside `agent/`.
 - **Quick win before submission:** Run Tier 1 (`anchor idl init`) so IntentLock's deployed Devnet contract is self-describing on-chain.
 - **Post-hackathon v2 roadmap:** Implement Tier 3 inside **`relayer/`** as a `BytecodeInspector` companion to `SemanticEvaluator`, turning IntentLock into a firewall that audits *unknown* Solana program bytecode in real time before co-signing!
+
+---
+
+## ADR-004: Dual Bun + Node.js Server Entrypoint & Verification Log
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Observation
+Running `tsc --noEmit` against `tsconfig.json` (which targets standard `"types": ["node"]` for cloud Node.js 20+ compatibility) initially flagged a direct reference to the `Bun` global in `src/index.ts`.
+
+### Decision
+Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis as unknown as { Bun?: BunRuntime }).Bun`) in `src/index.ts`, falling back to `@hono/node-server`'s `serve()` on Node.js. This guarantees:
+- Zero-config native speed under `bun src/index.ts` and `bun test`.
+- Clean `tsc --noEmit` and `tsc` compilation (`dist/index.js`) runnable under Node.js 20+ (`npm run start:node`) without requiring `@types/bun` in production builds.
+
+### Verification Results
+- **Automated Tests:** 36/36 passing (200 assertions) across 6 suites (`x402`, `solana`, `merchant`, `relayer-client`, `router`, `chat-e2e`), including:
+  - Live Solana Devnet RPC verification of confirmed transaction `46a9NK51oEBdNjHGTxR6u2NufXjbAp1a7TEQjFaz7WiFmuua8eYpoZ2364Xz1iADjFg3kN2wQmYdPFpcdWANPbCh`.
+  - Live OpenRouter custom prompt routing (`openai/gpt-4o-mini` via `agent/.env`).
+  - Automated zero-key invariant check across all `agent/src/*.ts` files.
+- **Live Port `8081` Smoke Tests:** Verified `GET /health`, `GET /api/report` (HTTP `402` + Base64 `PAYMENT-REQUIRED` + `Access-Control-Expose-Headers`), and `POST /chat` for `normal`, `over_limit`, `prompt_injection`, and `custom`.
+
