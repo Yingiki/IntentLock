@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, test } from "bun:test";
@@ -187,5 +188,35 @@ describe("Operational Deployment Readiness (Iteration 4)", () => {
 
     const dockerfile = readFileSync(join(agentRoot, "Dockerfile"), "utf8");
     expect(dockerfile).toMatch(/^USER\s+bun\b/m);
+  });
+
+  test("compiled production JS artifact (dist/) builds and loads cleanly on a fresh checkout", async () => {
+    const agentRoot = join(import.meta.dir, "..");
+    const buildRes = spawnSync("bun", ["run", "build"], {
+      cwd: agentRoot,
+      encoding: "utf8",
+    });
+    expect(buildRes.status).toBe(0);
+
+    const distAppPath = join(agentRoot, "dist", "app.js");
+    const distConfigPath = join(agentRoot, "dist", "config.js");
+    expect(existsSync(distAppPath)).toBe(true);
+    expect(existsSync(distConfigPath)).toBe(true);
+
+    const distAppMod = (await import(distAppPath)) as {
+      createApp: typeof createApp;
+    };
+    const distCfgMod = (await import(distConfigPath)) as {
+      loadConfig: typeof loadConfig;
+    };
+
+    const prodCfg = distCfgMod.loadConfig({ NODE_ENV: "production" });
+    expect(prodCfg.mockRelayerFallback).toBe(false);
+
+    const prodApp = distAppMod.createApp(prodCfg);
+    const res = await prodApp.request("/health");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { ok: boolean };
+    expect(body.ok).toBe(true);
   });
 });

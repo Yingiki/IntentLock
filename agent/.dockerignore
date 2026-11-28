@@ -1,0 +1,16 @@
+# Never copy secrets or keypairs into Docker build context
+.env
+.env.*
+*keypair*.json
+guardian*.json
+*-wallet.json
+id.json
+
+# Exclude local build & dev artifacts
+node_modules/
+dist/
+coverage/
+tests/
+*.log
+*.md
+.git/

@@ -26,7 +26,8 @@ npm run build && npm run start:node
 | Method & Path | Purpose |
 | --- | --- |
 | `GET /` | Service discovery index (Program ID, network, zero-key flag, endpoints) |
-| `GET /health` | Health check & frozen network/relayer discovery |
+| `GET /health` | Liveness check & frozen network/relayer discovery (`HEAD` & `GET`) |
+| `GET /ready` | Operational readiness probe (Solana Devnet RPC + Relayer `/health` -> `200` / `503`) |
 | `GET /api/catalog` | x402 v2 merchant resource catalog (prices, recipients, descriptions) |
 | `GET /api/report` | Case 1 — Legitimate `0.01 SOL` (`10000000` lamports) x402 resource |
 | `GET /api/expensive` | Case 2 — `0.10 SOL` (`100000000` lamports) exceeding the `0.05 SOL` hard cap |
@@ -53,6 +54,19 @@ curl -s -X POST http://localhost:8081/chat \
     "prompt": "Buy the Solana devnet market report for up to 0.01 SOL"
   }'
 ```
+
+## Operational Cloud Deployment (Render / Railway / Fly.io / Docker)
+
+- **Root Directory:** `agent`
+- **Health (Liveness) Path:** `/health`
+- **Readiness Path:** `/ready`
+- **Production Environment Variables:**
+  - `NODE_ENV=production`
+  - `RELAYER_URL=https://<your-deployed-relayer-url>`
+  - `MOCK_RELAYER_FALLBACK=false` *(defaults fail-closed to `false` in `NODE_ENV=production`; set `true` only for standalone demo mode without a live Relayer)*
+  - `STRICT_TX_VERIFICATION=true`
+  - `OPENROUTER_API_KEY=sk-or-v1-...`
+  - `ALLOWED_ORIGINS=https://<your-custom-domain>` *(`*.vercel.app` and `localhost:5173` are allowed automatically)*
 
 ## Decisions & Audit Trace
 - See [`Decisions.md`](./Decisions.md) for ADRs (stack choice, security hardening, and the bytecode inspection roadmap for Jev).

@@ -3,6 +3,9 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "engines": {
+    "node": ">=20.0.0"
+  },
   "description": "IntentLock AI Agent Runner & Demo x402 v2 Merchant on Solana Devnet (zero keys, zero SOL)",
   "scripts": {
     "dev": "bun --watch src/index.ts",
