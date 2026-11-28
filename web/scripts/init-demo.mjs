@@ -91,19 +91,31 @@ if (dryRun) {
 
 // ---------- 1. política ----------
 const existing = await program.account.vaultPolicy.fetchNullable(policy)
+let shouldDeposit = depositSol > 0
 if (existing) {
   console.log('La política ya existe; no se vuelve a crear.')
   if (!existing.guardian.equals(guardian)) {
     console.error(`OJO: la política tiene otro guardián (${existing.guardian.toBase58()}) y no se puede cambiar.`)
     process.exit(1)
   }
+  // Con la política ya creada, solo se deposita si se pide explícitamente con --deposit.
+  shouldDeposit = shouldDeposit && args.includes('--deposit')
+  if (!shouldDeposit) console.log('No se deposita de nuevo (usa --deposit <SOL> para agregar fondos).')
 } else {
   const sig = await initIx().rpc()
   console.log('initializePolicy OK:', explorerTx(sig))
 }
 
 // ---------- 2. depósito ----------
-if (depositSol > 0) {
+if (shouldDeposit) {
+  const ownerBalance = await connection.getBalance(owner.publicKey)
+  const needed = Math.round(depositSol * LAMPORTS_PER_SOL)
+  if (ownerBalance < needed + 10_000) {
+    console.error(
+      `El dueño tiene ${ownerBalance / LAMPORTS_PER_SOL} SOL y no alcanza para depositar ${depositSol} SOL más la comisión.`,
+    )
+    process.exit(1)
+  }
   const sig = await depositIx().rpc()
   console.log('deposit OK          :', explorerTx(sig))
 }

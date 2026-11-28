@@ -8,7 +8,8 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "init-demo": "node scripts/init-demo.mjs"
+    "init-demo": "node scripts/init-demo.mjs",
+    "withdraw-demo": "node scripts/withdraw-demo.mjs"
   },
   "dependencies": {
     "@coral-xyz/anchor": "0.29.0",
