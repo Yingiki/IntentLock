@@ -39,6 +39,17 @@ export class RelayerUnavailableError extends Error {
   }
 }
 
+export class RelayerRejectedError extends Error {
+  constructor(
+    message: string,
+    public readonly statusCode: number,
+    public readonly responseBody: unknown = null
+  ) {
+    super(message);
+    this.name = "RelayerRejectedError";
+  }
+}
+
 export interface RelayerCallOutcome {
   result: RelayerPayResponse;
   usedFallback: boolean;
@@ -148,6 +159,23 @@ export async function requestRelayerPayment(
 
     if (!response.ok) {
       const text = await response.text().catch(() => "");
+      let parsedErr: unknown = text;
+      try {
+        parsedErr = JSON.parse(text);
+      } catch {
+        // Keep raw text if not JSON
+      }
+
+      // Live Relayer 4xx rejections (e.g. VaultPolicy not initialized, invalid pubkey)
+      // MUST surface directly — never silently mask them with local mock fallback!
+      if (response.status >= 400 && response.status < 500) {
+        throw new RelayerRejectedError(
+          `Relayer rejected request with HTTP ${response.status}: ${text.slice(0, 200)}`,
+          response.status,
+          parsedErr
+        );
+      }
+
       throw new RelayerUnavailableError(
         `Relayer ${targetUrl} returned HTTP ${response.status}: ${text.slice(0, 200)}`
       );
@@ -157,6 +185,9 @@ export async function requestRelayerPayment(
     const parsed = RelayerPayResponseSchema.parse(rawJson);
     return { result: parsed, usedFallback: false };
   } catch (err) {
+    if (err instanceof RelayerRejectedError) {
+      throw err;
+    }
     if (config.mockRelayerFallback) {
       return {
         result: buildFallbackRelayerResponse(payload, config, startedAt),

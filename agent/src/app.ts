@@ -4,6 +4,7 @@ import { z } from "zod";
 import type { AgentConfig } from "./config.js";
 import { registerMerchantRoutes, type MerchantEndpointPath } from "./merchant.js";
 import {
+  RelayerRejectedError,
   RelayerUnavailableError,
   requestRelayerPayment,
   type RelayerPayResponse,
@@ -225,6 +226,17 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
       relayerResult = outcome.result;
       usedFallback = outcome.usedFallback;
     } catch (err) {
+      if (err instanceof RelayerRejectedError) {
+        return c.json(
+          {
+            error: "relayer_rejected",
+            relayer_status: err.statusCode,
+            message: err.message,
+            detail: err.responseBody,
+          },
+          422
+        );
+      }
       if (err instanceof RelayerUnavailableError) {
         return c.json(
           {
@@ -260,14 +272,27 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
 
       if (unlockRes.status === 200) {
         const payRespHeader = unlockRes.headers.get(HEADER_PAYMENT_RESPONSE);
+        let settlementWarning = "";
         if (payRespHeader) {
-          decodePaymentResponse(payRespHeader);
+          const payResp = decodePaymentResponse(payRespHeader);
+          if (!payResp.settled || payResp.txSignature !== relayerResult.tx_signature) {
+            return c.json(
+              {
+                error: "merchant_settlement_mismatch",
+                message:
+                  "Merchant PAYMENT-RESPONSE header does not match settled txSignature.",
+              },
+              502
+            );
+          }
+        } else {
+          settlementWarning = " (warning: missing PAYMENT-RESPONSE header)";
         }
         unlockedData = (await unlockRes.json()) as Record<string, unknown>;
         steps.push({
           stage: "merchant_unlock",
           status: "200",
-          detail: "Retried with PAYMENT-SIGNATURE -> 200 OK resource unlocked",
+          detail: `Retried with PAYMENT-SIGNATURE -> 200 OK resource unlocked${settlementWarning}`,
         });
       } else {
         const errBody = await unlockRes.text().catch(() => "");
