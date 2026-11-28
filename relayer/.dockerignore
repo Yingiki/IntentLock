@@ -1,0 +1,8 @@
+target/
+.env
+.env.*
+!.env.example
+*keypair*.json
+guardian*.json
+*-wallet.json
+.git
