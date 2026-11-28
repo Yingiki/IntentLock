@@ -169,3 +169,21 @@ Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis 
   - Automated zero-key invariant check across all `agent/src/*.ts` files.
 - **Live Port `8081` Smoke Tests:** Verified `GET /health`, `GET /api/report` (HTTP `402` + Base64 `PAYMENT-REQUIRED` + `Access-Control-Expose-Headers`), and `POST /chat` for `normal`, `over_limit`, `prompt_injection`, and `custom`.
 
+---
+
+## ADR-005: Hardening x402 Payment Verification, Replay Protection & Live Relayer 4xx Semantics (Iteration 1)
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Flaws Identified in Audit
+1. Checking only `getSignatureStatuses` allowed any unrelated confirmed Devnet tx (even a 0.000001 SOL transfer to another address) to unlock paid x402 endpoints.
+2. Without a replay guard, one valid 0.01 SOL signature could be replayed across `/api/expensive` (0.10 SOL).
+3. Treating HTTP `4xx` responses from a reachable Relayer the same as connection errors caused `MOCK_RELAYER_FALLBACK=true` to mask real integration errors (such as an uninitialized `VaultPolicy` PDA) with a fake `executed` response.
+
+### Decisions
+1. **Strict On-Chain Transfer Delta Check (`STRICT_TX_VERIFICATION=true` by default):** After `getSignatureStatuses`, query `getTransaction(jsonParsed)` and assert `meta.err === null` and `postBalances[recipientIdx] - preBalances[recipientIdx] >= expectedAmountLamports`.
+2. **Bounded `SignatureReplayGuard`:** Record every settled `txSignature` in a bounded in-memory map (10,000 entries FIFO) and reject any duplicate or cross-endpoint reuse with HTTP `402` (`payment_signature_already_used`).
+3. **`RelayerRejectedError` vs. `RelayerUnavailableError`:** Only trigger `MOCK_RELAYER_FALLBACK` on network failure / timeout / `5xx`. Surface live Relayer `4xx` responses directly as HTTP `422` (`relayer_rejected`) so `web/` displays actionable setup guidance.
+4. **Strict x402 Schema & Settlement Consistency:** Validate base58 Solana public keys in `PAYMENT-REQUIRED` (`recipient`) and `PAYMENT-SIGNATURE` (`payerVault`), enforce `amountLamports <= Number.MAX_SAFE_INTEGER`, and verify `PAYMENT-RESPONSE.settled === true` and `txSignature === relayer_result.tx_signature`.
+

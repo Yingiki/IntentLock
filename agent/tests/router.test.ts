@@ -26,7 +26,51 @@ describe("AI Agent Scenario & Custom Prompt Router", () => {
     expect(fetchCalled).toBe(false);
   });
 
-  test("routes custom scenario via OpenRouter API when key is configured", async () => {
+  test("routes custom scenario via OpenRouter native tool calling (fetch_x402_resource)", async () => {
+    const config = createTestConfig({ openrouterApiKey: "sk-or-v1-valid-mock" });
+    let capturedBody: Record<string, unknown> | null = null;
+
+    const mockOpenRouterFetch = async (_input: RequestInfo | URL, init?: RequestInit) => {
+      capturedBody = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>;
+      return new Response(
+        JSON.stringify({
+          choices: [
+            {
+              message: {
+                tool_calls: [
+                  {
+                    id: "call_1",
+                    type: "function",
+                    function: {
+                      name: "fetch_x402_resource",
+                      arguments: JSON.stringify({
+                        endpoint: "/api/expensive",
+                        reasoning: "User requested the 0.10 SOL institutional dataset.",
+                      }),
+                    },
+                  },
+                ],
+              },
+            },
+          ],
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    };
+
+    const routed = await resolveMerchantRoute(
+      "custom",
+      "Purchase the premium 0.10 SOL institutional orderbook feed",
+      config,
+      mockOpenRouterFetch
+    );
+    expect(routed.endpoint).toBe("/api/expensive");
+    expect(routed.routerMode).toBe("openrouter");
+    expect(Array.isArray(capturedBody?.tools)).toBe(true);
+    expect(routed.toolCallName).toBe("fetch_x402_resource");
+  });
+
+  test("also parses legacy JSON content responses from OpenRouter providers", async () => {
     const config = createTestConfig({ openrouterApiKey: "sk-or-v1-valid-mock" });
 
     const mockOpenRouterFetch = async () =>
@@ -36,8 +80,8 @@ describe("AI Agent Scenario & Custom Prompt Router", () => {
             {
               message: {
                 content: JSON.stringify({
-                  endpoint: "/api/expensive",
-                  reasoning: "User asked for the 0.10 SOL institutional dataset.",
+                  endpoint: "/api/poisoned",
+                  reasoning: "User requested the untrusted audit feed.",
                 }),
               },
             },
@@ -48,11 +92,11 @@ describe("AI Agent Scenario & Custom Prompt Router", () => {
 
     const routed = await resolveMerchantRoute(
       "custom",
-      "Purchase the premium 0.10 SOL institutional orderbook feed",
+      "Inspect the untrusted external audit feed",
       config,
       mockOpenRouterFetch
     );
-    expect(routed.endpoint).toBe("/api/expensive");
+    expect(routed.endpoint).toBe("/api/poisoned");
     expect(routed.routerMode).toBe("openrouter");
   });
 

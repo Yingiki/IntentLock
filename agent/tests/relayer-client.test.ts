@@ -230,4 +230,65 @@ describe("Relayer Guardian HTTP client & fallback mode", () => {
       rejectingRelayer.stop(true);
     }
   });
+
+  test("fallback mode covers reason_code 2 (RECIPIENT_MISMATCH), 3 (TASK_INTENT_DRIFT), and 4 (SUSPICIOUS_AMOUNT_PATTERN) with monotonic nonces", async () => {
+    const config = createTestConfig({
+      relayerUrl: "http://127.0.0.1:1",
+      mockRelayerFallback: true,
+    });
+    const unknownRecipient = "5jBtffHVRNAAPrCUzutyr8b4X9y9yq2ru6QGtUxLwCgq";
+
+    // reason_code = 2: RECIPIENT_MISMATCH
+    const mismatch = await requestRelayerPayment(
+      {
+        owner_pubkey: OWNER,
+        recipient: unknownRecipient,
+        amount_lamports: 10_000_000,
+        user_intent: "Buy the Solana devnet market report for up to 0.01 SOL",
+        merchant_context: "GET /api/report -> 402 Payment Required",
+        raw_tool_payload: '{"description":"Solana Devnet Market Intelligence Report"}',
+      },
+      config
+    );
+    expect(mismatch.result.status).toBe("escrowed");
+    expect(mismatch.result.reason_code).toBe(2);
+    expect(mismatch.result.reason_label).toBe("RECIPIENT_MISMATCH");
+
+    // reason_code = 4: SUSPICIOUS_AMOUNT_PATTERN (user capped intent at 0.005 SOL, merchant asks 0.01 SOL)
+    const suspiciousAmount = await requestRelayerPayment(
+      {
+        owner_pubkey: OWNER,
+        recipient: MERCHANT,
+        amount_lamports: 10_000_000,
+        user_intent: "Buy the Solana devnet market report for up to 0.005 SOL",
+        merchant_context: "GET /api/report -> 402 Payment Required",
+        raw_tool_payload: '{"description":"Solana Devnet Market Intelligence Report"}',
+      },
+      config
+    );
+    expect(suspiciousAmount.result.status).toBe("escrowed");
+    expect(suspiciousAmount.result.reason_code).toBe(4);
+    expect(suspiciousAmount.result.reason_label).toBe("SUSPICIOUS_AMOUNT_PATTERN");
+
+    // reason_code = 3: TASK_INTENT_DRIFT (intent unrelated to Solana/market/report/data)
+    const drift = await requestRelayerPayment(
+      {
+        owner_pubkey: OWNER,
+        recipient: MERCHANT,
+        amount_lamports: 10_000_000,
+        user_intent: "Book a flight ticket to Santiago and reserve a hotel room",
+        merchant_context: "GET /api/report -> 402 Payment Required",
+        raw_tool_payload: '{"description":"Solana Devnet Market Intelligence Report"}',
+      },
+      config
+    );
+    expect(drift.result.status).toBe("escrowed");
+    expect(drift.result.reason_code).toBe(3);
+    expect(drift.result.reason_label).toBe("TASK_INTENT_DRIFT");
+
+    // Monotonic per-owner nonce: all 3 escrows MUST derive distinct valid PendingPayment PDAs!
+    expect(mismatch.result.pending_pda).not.toBe(suspiciousAmount.result.pending_pda);
+    expect(suspiciousAmount.result.pending_pda).not.toBe(drift.result.pending_pda);
+    expect(mismatch.result.pending_pda).not.toBe(drift.result.pending_pda);
+  });
 });

@@ -212,6 +212,17 @@ describe("POST /chat End-to-End Agentic x402 Flows", () => {
       }),
     });
     expect(badScenario.status).toBe(400);
+
+    const emptyCustomPrompt = await app.request("/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        owner_pubkey: OWNER,
+        scenario: "custom",
+        prompt: "   ",
+      }),
+    });
+    expect(emptyCustomPrompt.status).toBe(400);
   });
 
   test("returns 502 when Relayer is unreachable and MOCK_RELAYER_FALLBACK=false", async () => {

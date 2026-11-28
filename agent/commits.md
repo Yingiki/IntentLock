@@ -48,4 +48,28 @@
 
 ## Iteración 1 — Seguridad de Pagos, Integridad x402 y Separación de Errores del Relayer
 
-*(En progreso — commits registrados a continuación a medida que se completan)*
+### `8bb8ba6` — `test(agent): [iter-1] add commits.md audit baseline and TDD security tests for replay, transfer delta, and live 4xx`
+- **Funcionalidad añadida:** Creación de `agent/commits.md` con la auditoría de la Iteración 0 y adición de pruebas TDD en fase roja para:
+  1. Validación estricta de pubkeys base58 y límites seguros de enteros en cabeceras `PAYMENT-REQUIRED` y `PAYMENT-SIGNATURE`.
+  2. Verificación real en Devnet de delta de balance del destinatario (`postBalances[i] - preBalances[i] >= expectedAmountLamports`), rechazando pagos insuficientes o a destinatario equivocado.
+  3. Protección anti-replay (mismo endpoint y *cross-endpoint*, impidiendo que una firma de `0.01 SOL` desbloquee `/api/expensive` de `0.10 SOL`).
+  4. Propagación estricta de rechazos HTTP `4xx` de un Relayer vivo sin enmascararlos con `MOCK_RELAYER_FALLBACK`.
+
+### `582ab4f` — `fix(agent): [iter-1] enforce strict x402 validation, Devnet transfer-delta check, and replay guard`
+- **Funcionalidad añadida:**
+  - `src/x402.ts`: `PaymentRequiredSchema` y `PaymentSignatureSchema` ahora validan claves públicas reales de Solana (`new PublicKey(...)`) y que `amountLamports` sea un entero positivo dentro de `Number.MAX_SAFE_INTEGER`.
+  - `src/solana.ts`: `verifyPaymentSignature` ahora consulta `getTransaction` (`jsonParsed`, `maxSupportedTransactionVersion: 0`) tras confirmar `getSignatureStatuses`, comprobando `meta.err === null` y que el destinatario recibió `>= expectedAmountLamports` (controlado por `STRICT_TX_VERIFICATION`, activado por defecto en `src/config.ts`).
+  - `src/merchant.ts`: Nuevo `SignatureReplayGuard` acotado en memoria (LRU de hasta 10,000 firmas) que marca cada `txSignature` redimida y rechaza reintentos duplicados o *cross-endpoint* con HTTP `402` (`payment_signature_already_used`).
+- **Verificación:** 24/24 pruebas aprobadas (121 aserciones), incluyendo consulta real en Devnet RPC validando exactamente `+10,000,000` lamports para `2yrKmqeH7iGBZr9NC79Ain1xSDde4i2s9WE2AmeoVybV` y rechazando monto mayor o destinatario distinto.
+
+### `fe60fca` — `fix(agent): [iter-1] separate live Relayer 4xx rejections from unreachable fallback and verify PAYMENT-RESPONSE`
+- **Funcionalidad añadida:**
+  - `src/relayer-client.ts`: Se introdujo `RelayerRejectedError` (HTTP `4xx` de un Relayer alcanzable) separado de `RelayerUnavailableError` (red inaccesible / timeout / `5xx`). `MOCK_RELAYER_FALLBACK=true` ahora **solo** actúa cuando el Relayer no responde, evitando falsos positivos durante la integración con `feat/relayer`.
+  - `src/app.ts`: `POST /chat` propaga `RelayerRejectedError` como HTTP `422` estructurado (`{ error: "relayer_rejected", relayer_status, message, detail }`) y valida explícitamente que la cabecera `PAYMENT-RESPONSE` del merchant confirme `settled === true` y `txSignature === relayer_result.tx_signature`.
+- **Verificación:** 40/40 pruebas aprobadas (215 aserciones) y `tsc --noEmit` sin errores.
+
+---
+
+## Iteración 2 — Tool Calling Nativo con OpenRouter, Validación `custom` y Cobertura Semántica Completa (`reason_code` 0–4)
+
+*(En progreso — commits registrados a continuación)*
