@@ -154,6 +154,9 @@ a:hover {
   text-transform: none;
   color: var(--text);
 }
+.stat .badge {
+  align-self: flex-start;
+}
 .stat-value {
   font-size: 22px;
   font-weight: 600;
@@ -168,6 +171,133 @@ a:hover {
   height: 100%;
   background: var(--gradient);
   transition: width 0.4s ease;
+}
+
+/* ---------- Cases ---------- */
+.cases {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(280px, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+.case {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  border-top: 3px solid var(--card-border);
+}
+.case-ok {
+  border-top-color: var(--ok);
+}
+.case-blocked {
+  border-top-color: var(--blocked);
+}
+.case-held {
+  border-top-color: var(--held);
+}
+.case-head {
+  display: flex;
+  justify-content: space-between;
+  font-size: 12px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+}
+.case-amount {
+  color: var(--text);
+  text-transform: none;
+}
+.case-title {
+  margin: 0;
+  font-size: 18px;
+}
+.case-desc {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.5;
+}
+.case-expected {
+  margin: 0;
+  font-size: 12px;
+  color: var(--muted);
+}
+.run {
+  align-self: flex-start;
+  border: 0;
+  border-radius: 10px;
+  padding: 10px 28px;
+  font: inherit;
+  font-weight: 600;
+  color: #0b0b14;
+  background: var(--gradient);
+  cursor: pointer;
+  transition: opacity 0.2s, transform 0.1s;
+}
+.run:hover {
+  opacity: 0.9;
+}
+.run:active {
+  transform: scale(0.98);
+}
+.run:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+.case-msg {
+  margin: 0;
+  font-size: 13px;
+  padding: 8px 12px;
+  border-radius: 8px;
+}
+.case-offline {
+  background: rgba(154, 152, 181, 0.1);
+  color: var(--muted);
+}
+.case-error {
+  background: rgba(239, 68, 68, 0.1);
+  color: var(--blocked);
+}
+.trace {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  border-top: 1px solid var(--card-border);
+  padding-top: 12px;
+}
+.steps {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+}
+.steps li {
+  display: flex;
+  gap: 8px;
+}
+.step-status {
+  color: var(--cyan);
+  min-width: 64px;
+}
+.step-detail {
+  color: var(--muted);
+}
+.verdict {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  align-items: flex-start;
+  font-size: 13px;
+}
+.verdict-reason {
+  color: var(--text);
+}
+.verdict-text,
+.verdict-latency {
+  margin: 0;
+  color: var(--muted);
 }
 
 @media (max-width: 640px) {

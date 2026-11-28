@@ -1,3 +1,4 @@
+import { Cases } from './components/Cases'
 import { Header } from './components/Header'
 import { VaultStatus } from './components/VaultStatus'
 import { useVault } from './useVault'
@@ -9,7 +10,8 @@ export default function App() {
     <div className="page">
       <Header />
       <VaultStatus vault={vault} />
-      {/* Siguiente: las 3 tarjetas de casos y la cola de pagos retenidos. */}
+      <Cases onFinished={vault.refresh} />
+      {/* Siguiente: la cola de pagos retenidos (escrow). */}
     </div>
   )
 }
