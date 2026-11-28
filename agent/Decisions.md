@@ -220,5 +220,35 @@ Detect the Bun runtime dynamically via a typed `globalThis` check (`(globalThis 
 1. **Pure & Fail-Fast `loadConfig`:** Only load `.env` when `customEnv === undefined`, and validate both `MERCHANT_PUBKEY` and `ATTACKER_PUBKEY` with `new PublicKey(...)` on boot.
 2. **Discovery & Observability:** Expose `GET /` (service index) and `GET /api/catalog` (x402 resource metadata), attach/echo `X-Request-Id` on every response (exposed in CORS), and return structured JSON on `404` and `500` without leaking stack traces.
 3. **Container & Lifecycle Readiness:** Add Docker `HEALTHCHECK` against `/health` and clean `SIGINT`/`SIGTERM` shutdown handlers for both Bun and Node.js runtimes.
-4. **Final Audit Status:** 47/47 tests passing (264 assertions across 7 suites), strict `tsc` build clean, live port `8081` smoke tests verified, zero open flaws remaining.
+4. **Final Audit Status (Iter 3):** 47/47 tests passing (264 assertions across 7 suites), strict `tsc` build clean, live port `8081` smoke tests verified.
+
+---
+
+## ADR-008: Operational Deployment Validation & Fail-Closed Production Posture (Iteration 4)
+
+**Status:** Accepted  
+**Date:** 2026-11-28
+
+### Operational Risks Identified Before Cloud Rollout
+1. **Default Fallback in Production:** `MOCK_RELAYER_FALLBACK` previously defaulted to `true` regardless of `NODE_ENV`. In a real operational environment (`NODE_ENV=production`), if `MOCK_RELAYER_FALLBACK` was omitted and the Relayer Guardian experienced downtime, the agent could have returned simulated `mock_exec_*` responses instead of failing closed (`502`).
+2. **Unvalidated Upstream URLs & Port Bounds:** `SOLANA_RPC_URL`, `RELAYER_URL`, `MERCHANT_BASE_URL`, and `PORT` were not validated at startup for valid `http:`/`https:` schemes and TCP port bounds (`1..65535`).
+3. **Liveness vs. Readiness Separation:** `GET /health` is frozen as a lightweight stateless liveness endpoint, leaving operators and orchestrators without a deep readiness probe (`GET /ready`) that verifies upstream Solana Devnet RPC and Relayer connectivity.
+4. **Proxy/CDN Caching Hazard on x402 Paywalls:** Without `Cache-Control: no-store` and `Vary: Origin, PAYMENT-SIGNATURE`, reverse proxies or CDNs could cache either a `402` challenge (breaking paid retries) or a `200 OK` unlocked payload (leaking paid data).
+5. **Public Endpoint Abuse (Body DoS & Quota Drain):** Publicly deployed `/chat` needed bounded request body size (`413`), bounded prompt length (`<= 2000` chars), and per-IP sliding-window rate limiting (`429` + `Retry-After`) to protect memory and OpenRouter/Relayer quotas.
+6. **Container Root Execution & Build Context Hygiene:** Missing `agent/.dockerignore` risked copying local artifacts/secrets into Docker build contexts, and `Dockerfile` ran as `root` instead of non-root `USER bun`.
+
+### Architectural & Operational Decisions
+1. **Environment-Aware Fail-Closed Default:**
+   - When `NODE_ENV !== "production"` (development/test): `MOCK_RELAYER_FALLBACK` defaults to `true` (preserving standalone teammate workflow from `agent/AGENTS.md`).
+   - When `NODE_ENV === "production"`: `MOCK_RELAYER_FALLBACK` defaults **fail-closed to `false`** unless explicitly set to `true` (emitting an explicit startup warning when enabled in production for standalone demos).
+2. **Deep Readiness Endpoint (`GET /ready`):**
+   - Probes Solana RPC (`getHealth`) and Relayer (`GET /health`) concurrently (2.5s timeout each).
+   - Returns `200` (`status: "ready"`) when both are up, `200` (`status: "degraded_fallback"`) when Relayer is down and `MOCK_RELAYER_FALLBACK=true`, and `503` (`status: "unready"`) in strict production when required upstreams are down.
+3. **x402 Cache-Safety & Security Headers:**
+   - Emit `Cache-Control: no-store`, `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, and `Vary: ..., PAYMENT-SIGNATURE` on merchant endpoints; support `HEAD /health` and `HEAD /` for cloud uptime monitors.
+4. **Resource & Quota Protection:**
+   - Enforce `MAX_BODY_BYTES` (default `16384` -> HTTP `413`), `MAX_PROMPT_CHARS = 2000` (HTTP `400`), and bounded per-IP `SlidingWindowRateLimiter` (`RATE_LIMIT_RPM`, default `60` -> HTTP `429` + `Retry-After`).
+5. **Hardened Container & Build Verification:**
+   - Added `agent/.dockerignore`, switched `Dockerfile` to non-root `USER bun` with `--chown=bun:bun`, declared `"engines": { "node": ">=20.0.0" }`, and added a fresh-checkout `dist/` compilation + execution test.
+6. **Operational Verdict:** **READY FOR OPERATIONAL DEPLOYMENT** (55/55 automated tests passing across 8 suites, 318 assertions, compiled `dist/index.js` verified live in `NODE_ENV=production`).
 

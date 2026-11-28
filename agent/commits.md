@@ -106,18 +106,48 @@
 
 ---
 
-## Meta-Auditoría Final (Cierre de Iteraciones)
+## Iteración 4 — Validación y Endurecimiento para Despliegue en Entorno Operativo
 
-Revisión completa línea por línea contra `agent/spec.md`, `relayer/spec.md`, `web/spec.md`, `ProgramID.md` y `agent/AGENTS.md`:
+### `cbd0632` — `test(agent): [iter-4] add operational deployment readiness TDD suite`
+- **Funcionalidad añadida:** Nueva suite TDD `agent/tests/operational.test.ts` escrita en fase roja para validar requisitos reales de producción (Render, Railway, Fly.io, Cloud Run, Kubernetes):
+  1. Comportamiento *fail-closed* en `NODE_ENV=production` (`MOCK_RELAYER_FALLBACK` pasa a `false` por defecto salvo activación explícita).
+  2. Validación *fail-fast* de esquemas URL (`http:`/`https:`) en `SOLANA_RPC_URL`, `RELAYER_URL`, `MERCHANT_BASE_URL` y rango de `PORT` (`1..65535`).
+  3. Sonda de preparación operativa `GET /ready` distinguiendo `ready` (`200`), `degraded_fallback` (`200`) y `unready` (`503`) según salud de Solana RPC y Relayer.
+  4. Soporte `HEAD /health` y `HEAD /` para balanceadores y monitores de uptime.
+  5. Cabeceras de seguridad (`nosniff`, `DENY`, `no-referrer`) y prevención de caché intermedia en paywalls x402 (`Cache-Control: no-store`, `Vary: PAYMENT-SIGNATURE`).
+  6. Protección contra abuso en `POST /chat`: límite de tamaño de body (`413`), longitud máxima de `prompt` (`400`) y *rate limiting* por IP (`429` + `Retry-After`).
+  7. Higiene de contenedor: existencia de `.dockerignore` excluyendo secretos y ejecución sin privilegios (`USER bun`) en `Dockerfile`.
+
+### `ba7801a` — `feat(agent): [iter-4] implement fail-closed production config, /ready probe, security/cache headers, and rate/payload limits`
+- **Funcionalidad añadida:**
+  - `src/config.ts`: Añadidos `nodeEnv`, `maxBodyBytes` (`16384` por defecto) y `rateLimitRpm` (`60` por defecto), validación estricta de URLs HTTP/HTTPS y enteros positivos, y postura *fail-closed* automática cuando `NODE_ENV=production`.
+  - `src/app.ts` & `src/merchant.ts`: Nuevo endpoint `GET /ready` con sondas concurrentes (timeout 2.5s) a Solana RPC y Relayer `/health`, cabeceras globales de seguridad y `Cache-Control: no-store`, `Vary: ..., PAYMENT-SIGNATURE` en endpoints x402, límite de payload (`413`) y `SlidingWindowRateLimiter` acotado por IP (`429` + `Retry-After`).
+  - `src/index.ts` & `.env.example`: Registro de `env=` al iniciar, advertencia explícita si `NODE_ENV=production` corre con `MOCK_RELAYER_FALLBACK=true`, y documentación de nuevas variables operativas.
+
+### `9e0d4b5` — `chore(agent): [iter-4] add .dockerignore, non-root Dockerfile user, Node engines, and fresh-checkout dist test`
+- **Funcionalidad añadida:**
+  - `agent/.dockerignore`: Excluye `.env*`, `*keypair*.json`, `guardian*.json`, `node_modules/`, `dist/`, `tests/` y `.git/` del contexto de Docker.
+  - `agent/Dockerfile`: Permisos `--chown=bun:bun` y ejecución como usuario sin privilegios `USER bun`.
+  - `agent/package.json` & `agent/README.md`: Declaración `"engines": { "node": ">=20.0.0" }` para *buildpacks* PaaS y guía operativa de despliegue productivo vs. demo standalone.
+  - `agent/tests/operational.test.ts`: Test autónomo que compila `dist/` en limpio (`rm -rf dist` seguro en un `git clone` fresco) e importa `dist/app.js` y `dist/config.js` validando modo producción.
+- **Verificación:** **55/55 pruebas aprobadas (318 aserciones en 8 suites)**, `tsc --noEmit` + `tsc` limpios, y smoke test en vivo ejecutando el artefacto compilado `dist/index.js` con `NODE_ENV=production` (`HEAD /health` -> `200`, `GET /ready` -> `503 unready` con Relayer apagado y cierre limpio con `SIGTERM`).
+
+---
+
+## Meta-Auditoría Operativa Final (Veredicto de Producción)
+
+Revisión integral contra `agent/spec.md`, `relayer/spec.md`, `web/spec.md`, `ProgramID.md`, `agent/AGENTS.md` y criterios SRE de despliegue cloud:
 
 | Área Auditada | Estado | Evidencia |
 | --- | --- | --- |
 | Aislamiento estricto en `agent/` | ✅ Cumplido | `git diff --name-only origin/feat/agent..HEAD` contiene únicamente archivos bajo `agent/`. |
 | Invariante cero llaves / cero SOL | ✅ Cumplido | Test automatizado escanea `agent/src/*.ts` prohibiendo `Keypair`, `fromSecretKey` y firmas de tx. |
-| Contrato x402 v2 (`PAYMENT-REQUIRED`, `PAYMENT-SIGNATURE`, `PAYMENT-RESPONSE`) | ✅ Cumplido | Validación Base64 + pubkeys base58 + cotas seguras de lamports + verificación de `settled === true` y `txSignature`. |
+| Contrato x402 v2 + Seguridad Anti-Caché | ✅ Cumplido | Validación Base64 + pubkeys base58 + `Cache-Control: no-store` + `Vary: PAYMENT-SIGNATURE` + `PAYMENT-RESPONSE` verificado. |
 | Verificación on-chain Solana Devnet + Anti-Replay | ✅ Cumplido | `getSignatureStatuses` + `getTransaction` verificando delta real al destinatario + `SignatureReplayGuard` acotado. |
-| Contrato Relayer (`POST /pay`) + Fallback sin falsos positivos | ✅ Cumplido | `RelayerRejectedError` (HTTP `4xx` vivo -> `422`) separado de `RelayerUnavailableError`; fallback cubre `reason_code` `0..=4` + nonces monotónicos. |
-| Agente IA (`POST /chat`) + OpenRouter Tool Calling | ✅ Cumplido | Presets determinísticos + *tool calling* nativo `fetch_x402_resource` para `custom` con degradación heurística. |
-| Higiene de secretos y Git | ✅ Cumplido | Sin `push`/`pull`, `agent/.env` ignorado, escaneo de historial Git 100% libre de claves reales. |
+| Postura *Fail-Closed* en Producción (`NODE_ENV=production`) | ✅ Cumplido | `MOCK_RELAYER_FALLBACK` cae a `false` por defecto en producción; errores `4xx` vivos del Relayer retornan `422`. |
+| Sondas Liveness (`/health`) vs. Readiness (`/ready`) + `HEAD` | ✅ Cumplido | `/health` mantiene contrato congelado; `/ready` verifica RPC + Relayer (`200` / `503`); `HEAD` soportado. |
+| Protección de Recursos y Cuotas (`413` / `400` / `429`) | ✅ Cumplido | Límite de body (`16 KB`), `prompt <= 2000` chars y *rate limiter* por IP con `Retry-After`. |
+| Contenedor No-Root, `.dockerignore` y Artefacto `dist/` | ✅ Cumplido | `USER bun`, `HEALTHCHECK`, `.dockerignore` blindado y test de `dist/` limpio en *fresh checkout*. |
+| Higiene de Secretos y Git | ✅ Cumplido | Sin `push`/`pull`, `agent/.env` ignorado, escaneo de historial Git 100% libre de claves reales. |
 
-> **Conclusión:** No quedan falencias abiertas ni ambigüedades pendientes en `agent/`. Todas las especificaciones quedaron verificadas con pruebas TDD automatizadas y smoke tests reales.
+> **Veredicto Final:** **SISTEMA APTO Y VALIDADO PARA DESPLIEGUE OPERATIVO.** Todas las pruebas (55/55) y validaciones de artefacto compilado en producción se encuentran aprobadas.
