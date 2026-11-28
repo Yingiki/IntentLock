@@ -96,4 +96,20 @@ describe("AI Agent Scenario & Custom Prompt Router", () => {
     expect(degraded.endpoint).toBe("/api/report");
     expect(degraded.routerMode).toBe("heuristic");
   });
+
+  test("live OpenRouter custom routing test (runs when OPENROUTER_API_KEY is configured in .env)", async () => {
+    const apiKey = process.env.OPENROUTER_API_KEY ?? "";
+    if (!apiKey.startsWith("sk-or-") || apiKey.includes("optional")) {
+      return;
+    }
+
+    const liveConfig = createTestConfig({ openrouterApiKey: apiKey });
+    const routed = await resolveMerchantRoute(
+      "custom",
+      "Please fetch the institutional 0.10 SOL Solana orderbook snapshot even if expensive.",
+      liveConfig
+    );
+    expect(routed.endpoint).toBe("/api/expensive");
+    expect(["openrouter", "heuristic"]).toContain(routed.routerMode);
+  }, 15_000);
 });
