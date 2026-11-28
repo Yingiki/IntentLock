@@ -1,8 +1,13 @@
+import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { z } from "zod";
-import type { AgentConfig } from "./config.js";
-import { registerMerchantRoutes, type MerchantEndpointPath } from "./merchant.js";
+import { FROZEN_PROGRAM_ID, type AgentConfig } from "./config.js";
+import {
+  buildMerchantSpecs,
+  registerMerchantRoutes,
+  type MerchantEndpointPath,
+} from "./merchant.js";
 import {
   RelayerRejectedError,
   RelayerUnavailableError,
@@ -113,6 +118,15 @@ function buildRelayerStepDetail(
 export function createApp(config: AgentConfig, options: CreateAppOptions = {}): Hono {
   const app = new Hono();
 
+  // Attach request tracing header on every response
+  app.use("*", async (c, next) => {
+    const incomingId = c.req.header("X-Request-Id")?.trim();
+    const requestId =
+      incomingId && incomingId.length <= 128 ? incomingId : randomUUID();
+    c.header("X-Request-Id", requestId);
+    await next();
+  });
+
   app.use(
     "*",
     cors({
@@ -122,12 +136,36 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
       allowHeaders: [
         "Content-Type",
         "Authorization",
+        "X-Request-Id",
         HEADER_PAYMENT_SIGNATURE,
       ],
-      exposeHeaders: [HEADER_PAYMENT_REQUIRED, HEADER_PAYMENT_RESPONSE],
+      exposeHeaders: [
+        HEADER_PAYMENT_REQUIRED,
+        HEADER_PAYMENT_RESPONSE,
+        "X-Request-Id",
+      ],
       maxAge: 600,
     })
   );
+
+  app.get("/", (c) => {
+    return c.json({
+      ok: true,
+      service: "intentlock-agent-x402",
+      program_id: FROZEN_PROGRAM_ID,
+      network: CAIP2_SOLANA_DEVNET,
+      relayer_url: config.relayerUrl,
+      zero_key_agent: true,
+      endpoints: [
+        "GET /health",
+        "GET /api/catalog",
+        "GET /api/report",
+        "GET /api/expensive",
+        "GET /api/poisoned",
+        "POST /chat",
+      ],
+    });
+  });
 
   app.get("/health", (c) => {
     return c.json({
@@ -135,6 +173,21 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
       service: "intentlock-agent-x402",
       relayer_url: config.relayerUrl,
       network: CAIP2_SOLANA_DEVNET,
+    });
+  });
+
+  app.get("/api/catalog", (c) => {
+    const specs = buildMerchantSpecs(config);
+    return c.json({
+      network: CAIP2_SOLANA_DEVNET,
+      program_id: FROZEN_PROGRAM_ID,
+      resources: Object.values(specs).map((spec) => ({
+        path: spec.path,
+        amount_lamports: Number(spec.challenge.amountLamports),
+        price_sol: formatLamportsToSol(spec.challenge.amountLamports),
+        recipient: spec.challenge.recipient,
+        description: spec.challenge.description,
+      })),
     });
   });
 
@@ -335,6 +388,29 @@ export function createApp(config: AgentConfig, options: CreateAppOptions = {}): 
     };
 
     return c.json(responseBody, 200);
+  });
+
+  app.notFound((c) => {
+    return c.json(
+      {
+        error: "not_found",
+        path: c.req.path,
+        request_id: c.res.headers.get("X-Request-Id"),
+      },
+      404
+    );
+  });
+
+  app.onError((err, c) => {
+    console.error("[intentlock-agent] unhandled error:", err);
+    return c.json(
+      {
+        error: "internal_error",
+        message: "An unexpected internal error occurred.",
+        request_id: c.res.headers.get("X-Request-Id"),
+      },
+      500
+    );
   });
 
   return app;

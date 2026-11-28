@@ -1,3 +1,4 @@
+import { PublicKey } from "@solana/web3.js";
 import dotenv from "dotenv";
 
 export const FROZEN_PROGRAM_ID = "AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT";
@@ -29,8 +30,20 @@ function parseBool(value: string | undefined, defaultValue: boolean): boolean {
   return ["1", "true", "yes", "on"].includes(value.trim().toLowerCase());
 }
 
-export function loadConfig(env: Record<string, string | undefined> = process.env): AgentConfig {
-  dotenv.config({ quiet: true });
+function assertValidPubkey(name: string, value: string): string {
+  try {
+    new PublicKey(value);
+    return value;
+  } catch {
+    throw new Error(`Invalid Solana public key in configuration for ${name}: "${value}"`);
+  }
+}
+
+export function loadConfig(customEnv?: Record<string, string | undefined>): AgentConfig {
+  if (customEnv === undefined) {
+    dotenv.config({ quiet: true });
+  }
+  const env = customEnv ?? process.env;
 
   const portRaw = Number(env.PORT ?? 8081);
   const port = Number.isFinite(portRaw) && portRaw > 0 ? portRaw : 8081;
@@ -40,12 +53,21 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     .map((s) => s.trim())
     .filter(Boolean);
 
+  const merchantPubkey = assertValidPubkey(
+    "MERCHANT_PUBKEY",
+    (env.MERCHANT_PUBKEY ?? DEFAULT_MERCHANT_PUBKEY).trim()
+  );
+  const attackerPubkey = assertValidPubkey(
+    "ATTACKER_PUBKEY",
+    (env.ATTACKER_PUBKEY ?? DEFAULT_ATTACKER_PUBKEY).trim()
+  );
+
   return {
     port,
     solanaRpcUrl: (env.SOLANA_RPC_URL ?? DEFAULT_SOLANA_RPC_URL).trim(),
     relayerUrl: (env.RELAYER_URL ?? DEFAULT_RELAYER_URL).trim().replace(/\/+$/, ""),
-    merchantPubkey: (env.MERCHANT_PUBKEY ?? DEFAULT_MERCHANT_PUBKEY).trim(),
-    attackerPubkey: (env.ATTACKER_PUBKEY ?? DEFAULT_ATTACKER_PUBKEY).trim(),
+    merchantPubkey,
+    attackerPubkey,
     mockRelayerFallback: parseBool(env.MOCK_RELAYER_FALLBACK, true),
     strictTxVerification: parseBool(env.STRICT_TX_VERIFICATION, true),
     openrouterApiKey: (env.OPENROUTER_API_KEY ?? "").trim(),

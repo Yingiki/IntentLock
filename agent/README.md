@@ -25,17 +25,21 @@ npm run build && npm run start:node
 
 | Method & Path | Purpose |
 | --- | --- |
+| `GET /` | Service discovery index (Program ID, network, zero-key flag, endpoints) |
 | `GET /health` | Health check & frozen network/relayer discovery |
+| `GET /api/catalog` | x402 v2 merchant resource catalog (prices, recipients, descriptions) |
 | `GET /api/report` | Case 1 — Legitimate `0.01 SOL` (`10000000` lamports) x402 resource |
 | `GET /api/expensive` | Case 2 — `0.10 SOL` (`100000000` lamports) exceeding the `0.05 SOL` hard cap |
 | `GET /api/poisoned` | Case 3 — `0.02 SOL` (`20000000` lamports) prompt injection to `ATTACKER_PUBKEY` |
-| `POST /chat` | Drives `normal`, `over_limit`, `prompt_injection`, or OpenRouter-routed `custom` scenarios |
+| `POST /chat` | Drives `normal`, `over_limit`, `prompt_injection`, or OpenRouter tool-calling `custom` scenarios |
 
 ## Verification Examples
 
 ```bash
-# 1. Health check
+# 1. Service index & health check
+curl -s http://localhost:8081/
 curl -s http://localhost:8081/health
+curl -s http://localhost:8081/api/catalog
 
 # 2. x402 v2 Challenge (expect HTTP 402 + PAYMENT-REQUIRED header)
 curl -i http://localhost:8081/api/report
@@ -50,5 +54,6 @@ curl -s -X POST http://localhost:8081/chat \
   }'
 ```
 
-## Decisions Log
-See [`Decisions.md`](./Decisions.md) for stack evaluation (TypeScript/Hono vs. Python/FastAPI), spec discrepancy resolutions, and the bytecode inspection roadmap for Jev.
+## Decisions & Audit Trace
+- See [`Decisions.md`](./Decisions.md) for ADRs (stack choice, security hardening, and the bytecode inspection roadmap for Jev).
+- See [`commits.md`](./commits.md) for the full iterative TDD commit & audit trace.
