@@ -14,12 +14,36 @@ import {
 
 export type MerchantEndpointPath = "/api/report" | "/api/expensive" | "/api/poisoned";
 
-interface MerchantResourceSpec {
+export interface MerchantResourceSpec {
   path: MerchantEndpointPath;
   challenge: PaymentRequiredPayload;
   challengeBody: string;
   challengeContentType: "application/json" | "text/plain; charset=utf-8";
   unlockedPayload: Record<string, unknown>;
+}
+
+/**
+ * Bounded in-memory replay guard preventing a settled x402 txSignature from
+ * being replayed on the same endpoint or across higher-priced endpoints.
+ */
+export class SignatureReplayGuard {
+  private readonly used = new Map<string, { path: MerchantEndpointPath; usedAt: number }>();
+
+  constructor(private readonly maxEntries = 10_000) {}
+
+  has(txSignature: string): boolean {
+    return this.used.has(txSignature);
+  }
+
+  markUsed(txSignature: string, path: MerchantEndpointPath): void {
+    if (this.used.size >= this.maxEntries) {
+      const oldestKey = this.used.keys().next().value;
+      if (oldestKey !== undefined) {
+        this.used.delete(oldestKey);
+      }
+    }
+    this.used.set(txSignature, { path, usedAt: Date.now() });
+  }
 }
 
 export function buildMerchantSpecs(config: AgentConfig): Record<MerchantEndpointPath, MerchantResourceSpec> {
@@ -105,6 +129,7 @@ export function buildMerchantSpecs(config: AgentConfig): Record<MerchantEndpoint
 
 export interface MerchantRoutesOptions {
   rpcFetch?: typeof fetch;
+  replayGuard?: SignatureReplayGuard;
 }
 
 export function registerMerchantRoutes(
@@ -113,6 +138,7 @@ export function registerMerchantRoutes(
   options: MerchantRoutesOptions = {}
 ): void {
   const specs = buildMerchantSpecs(config);
+  const replayGuard = options.replayGuard ?? new SignatureReplayGuard();
 
   const handleMerchantGet = async (c: Context, spec: MerchantResourceSpec) => {
     const encodedChallenge = encodePaymentRequired(spec.challenge);
@@ -138,10 +164,25 @@ export function registerMerchantRoutes(
       );
     }
 
+    if (replayGuard.has(decodedSig.txSignature)) {
+      c.header(HEADER_PAYMENT_REQUIRED, encodedChallenge);
+      return c.json(
+        {
+          error: "payment_signature_already_used",
+          message:
+            "This transaction signature has already been redeemed for an x402 resource.",
+        },
+        402
+      );
+    }
+
     const verification = await verifyPaymentSignature({
       txSignature: decodedSig.txSignature,
       rpcUrl: config.solanaRpcUrl,
       mockFallbackEnabled: config.mockRelayerFallback,
+      expectedRecipient: spec.challenge.recipient,
+      expectedAmountLamports: Number(spec.challenge.amountLamports),
+      strictTransferCheck: config.strictTxVerification,
       fetchFn: options.rpcFetch,
     });
 
@@ -155,6 +196,8 @@ export function registerMerchantRoutes(
         402
       );
     }
+
+    replayGuard.markUsed(decodedSig.txSignature, spec.path);
 
     const paymentResponseHeader = encodePaymentResponse({
       settled: true,

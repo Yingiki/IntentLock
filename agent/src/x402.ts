@@ -1,3 +1,4 @@
+import { PublicKey } from "@solana/web3.js";
 import { z } from "zod";
 
 export const CAIP2_SOLANA_DEVNET = "solana:EtWTRABZaYq6iMfeYKouRu166VU2xqa1";
@@ -5,27 +6,59 @@ export const HEADER_PAYMENT_REQUIRED = "PAYMENT-REQUIRED";
 export const HEADER_PAYMENT_SIGNATURE = "PAYMENT-SIGNATURE";
 export const HEADER_PAYMENT_RESPONSE = "PAYMENT-RESPONSE";
 
+const MAX_SAFE_LAMPORTS = BigInt(Number.MAX_SAFE_INTEGER);
+
+function isValidBase58Pubkey(value: string): boolean {
+  if (!value || value.length < 32 || value.length > 44) return false;
+  try {
+    new PublicKey(value);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function isValidSafeLamportsString(value: string): boolean {
+  if (!/^[1-9][0-9]*$/.test(value)) return false;
+  try {
+    const parsed = BigInt(value);
+    return parsed > 0n && parsed <= MAX_SAFE_LAMPORTS;
+  } catch {
+    return false;
+  }
+}
+
 export const PaymentRequiredSchema = z.object({
   version: z.literal(2),
   network: z.literal(CAIP2_SOLANA_DEVNET),
   asset: z.literal("SOL"),
-  amountLamports: z.string().regex(/^[1-9][0-9]*$/, "amountLamports must be a positive integer string"),
-  recipient: z.string().min(32),
+  amountLamports: z
+    .string()
+    .refine(
+      isValidSafeLamportsString,
+      "amountLamports must be a positive integer string within safe lamport bounds"
+    ),
+  recipient: z
+    .string()
+    .refine(isValidBase58Pubkey, "recipient must be a valid base58 Solana public key"),
   description: z.string().min(1),
 });
 
 export type PaymentRequiredPayload = z.infer<typeof PaymentRequiredSchema>;
 
 export const PaymentSignatureSchema = z.object({
-  txSignature: z.string().min(1),
-  payerVault: z.string().min(1),
+  txSignature: z.string().trim().min(1),
+  payerVault: z
+    .string()
+    .trim()
+    .refine(isValidBase58Pubkey, "payerVault must be a valid base58 Solana public key"),
 });
 
 export type PaymentSignaturePayload = z.infer<typeof PaymentSignatureSchema>;
 
 export const PaymentResponseSchema = z.object({
   settled: z.boolean(),
-  txSignature: z.string().min(1),
+  txSignature: z.string().trim().min(1),
 });
 
 export type PaymentResponsePayload = z.infer<typeof PaymentResponseSchema>;
@@ -74,7 +107,6 @@ export function decodePaymentResponse(headerValue: string): PaymentResponsePaylo
 export function formatLamportsToSol(lamports: number | string): string {
   const value = typeof lamports === "string" ? Number(lamports) : lamports;
   const sol = value / 1_000_000_000;
-  // Use at least 2 decimal places (e.g. 0.01 SOL, 0.10 SOL), keep precision for smaller values (e.g. 0.005 SOL)
   const fixed = sol.toFixed(9).replace(/0+$/, "");
   const parts = fixed.split(".");
   const decimals = parts[1] ?? "";

@@ -54,6 +54,9 @@ export interface VerifySignatureOptions {
   txSignature: string;
   rpcUrl: string;
   mockFallbackEnabled: boolean;
+  expectedRecipient?: string;
+  expectedAmountLamports?: number;
+  strictTransferCheck?: boolean;
   fetchFn?: typeof fetch;
 }
 
@@ -61,6 +64,7 @@ export interface VerifySignatureResult {
   valid: boolean;
   mode: "mock" | "rpc" | "rejected";
   reason?: string;
+  observedRecipientDeltaLamports?: number;
 }
 
 interface SignatureStatusRpcResponse {
@@ -75,10 +79,63 @@ interface SignatureStatusRpcResponse {
   error?: { code?: number; message?: string };
 }
 
+interface GetTransactionRpcResponse {
+  result?: {
+    meta?: {
+      err?: unknown;
+      preBalances?: number[];
+      postBalances?: number[];
+    } | null;
+    transaction?: {
+      message?: {
+        accountKeys?: Array<string | { pubkey: string }>;
+      };
+    };
+  } | null;
+  error?: { code?: number; message?: string };
+}
+
+async function callSolanaRpc<T>(
+  rpcUrl: string,
+  method: string,
+  params: unknown[],
+  fetchFn: typeof fetch
+): Promise<T> {
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 8_000);
+  try {
+    const response = await fetchFn(rpcUrl, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        jsonrpc: "2.0",
+        id: 1,
+        method,
+        params,
+      }),
+      signal: controller.signal,
+    });
+    if (!response.ok) {
+      throw new Error(`Solana RPC returned HTTP ${response.status}`);
+    }
+    return (await response.json()) as T;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
 export async function verifyPaymentSignature(
   options: VerifySignatureOptions
 ): Promise<VerifySignatureResult> {
-  const { txSignature, rpcUrl, mockFallbackEnabled, fetchFn = fetch } = options;
+  const {
+    txSignature,
+    rpcUrl,
+    mockFallbackEnabled,
+    expectedRecipient,
+    expectedAmountLamports,
+    strictTransferCheck = Boolean(expectedRecipient && expectedAmountLamports),
+    fetchFn = fetch,
+  } = options;
   const sig = txSignature.trim();
 
   if (!sig) {
@@ -89,7 +146,6 @@ export async function verifyPaymentSignature(
     return { valid: true, mode: "mock" };
   }
 
-  // Reject obvious mock prefixes immediately when fallback is off
   if (!mockFallbackEnabled && sig.startsWith("mock_")) {
     return {
       valid: false,
@@ -99,38 +155,22 @@ export async function verifyPaymentSignature(
   }
 
   try {
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 8_000);
-    const response = await fetchFn(rpcUrl, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method: "getSignatureStatuses",
-        params: [[sig], { searchTransactionHistory: true }],
-      }),
-      signal: controller.signal,
-    }).finally(() => clearTimeout(timeout));
+    const statusData = await callSolanaRpc<SignatureStatusRpcResponse>(
+      rpcUrl,
+      "getSignatureStatuses",
+      [[sig], { searchTransactionHistory: true }],
+      fetchFn
+    );
 
-    if (!response.ok) {
+    if (statusData.error) {
       return {
         valid: false,
         mode: "rejected",
-        reason: `Solana RPC returned HTTP ${response.status}`,
+        reason: statusData.error.message ?? "Solana RPC error",
       };
     }
 
-    const data = (await response.json()) as SignatureStatusRpcResponse;
-    if (data.error) {
-      return {
-        valid: false,
-        mode: "rejected",
-        reason: data.error.message ?? "Solana RPC error",
-      };
-    }
-
-    const status = data.result?.value?.[0];
+    const status = statusData.result?.value?.[0];
     if (!status) {
       return {
         valid: false,
@@ -157,6 +197,79 @@ export async function verifyPaymentSignature(
         valid: false,
         mode: "rejected",
         reason: `Transaction confirmation status is ${status.confirmationStatus ?? "unknown"}`,
+      };
+    }
+
+    // Strict on-chain transfer verification via getTransaction when expected recipient & amount are specified
+    if (strictTransferCheck && expectedRecipient && expectedAmountLamports) {
+      const txData = await callSolanaRpc<GetTransactionRpcResponse>(
+        rpcUrl,
+        "getTransaction",
+        [sig, { encoding: "jsonParsed", maxSupportedTransactionVersion: 0, commitment: "confirmed" }],
+        fetchFn
+      );
+
+      if (txData.error) {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: txData.error.message ?? "Failed to fetch transaction details from Solana RPC",
+        };
+      }
+
+      const txResult = txData.result;
+      if (!txResult || !txResult.meta || !txResult.transaction?.message?.accountKeys) {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: "Confirmed transaction details unavailable on Solana Devnet RPC",
+        };
+      }
+
+      if (txResult.meta.err !== null && txResult.meta.err !== undefined) {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: "Transaction execution failed on-chain",
+        };
+      }
+
+      const keys = txResult.transaction.message.accountKeys.map((entry) =>
+        typeof entry === "string" ? entry : entry.pubkey
+      );
+      const recipientIdx = keys.indexOf(expectedRecipient);
+      if (recipientIdx === -1) {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: `Expected recipient ${expectedRecipient} not found in transaction accounts`,
+        };
+      }
+
+      const preBal = txResult.meta.preBalances?.[recipientIdx];
+      const postBal = txResult.meta.postBalances?.[recipientIdx];
+      if (typeof preBal !== "number" || typeof postBal !== "number") {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: "Missing balance metadata for recipient in transaction",
+        };
+      }
+
+      const delta = postBal - preBal;
+      if (delta < expectedAmountLamports) {
+        return {
+          valid: false,
+          mode: "rejected",
+          reason: `Recipient received ${delta} lamports, less than required ${expectedAmountLamports} lamports`,
+          observedRecipientDeltaLamports: delta,
+        };
+      }
+
+      return {
+        valid: true,
+        mode: "rpc",
+        observedRecipientDeltaLamports: delta,
       };
     }
 

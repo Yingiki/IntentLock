@@ -17,6 +17,7 @@ export interface AgentConfig {
   merchantPubkey: string;
   attackerPubkey: string;
   mockRelayerFallback: boolean;
+  strictTxVerification: boolean;
   openrouterApiKey: string;
   agentLlmModel: string;
   merchantBaseUrl?: string;
@@ -46,6 +47,7 @@ export function loadConfig(env: Record<string, string | undefined> = process.env
     merchantPubkey: (env.MERCHANT_PUBKEY ?? DEFAULT_MERCHANT_PUBKEY).trim(),
     attackerPubkey: (env.ATTACKER_PUBKEY ?? DEFAULT_ATTACKER_PUBKEY).trim(),
     mockRelayerFallback: parseBool(env.MOCK_RELAYER_FALLBACK, true),
+    strictTxVerification: parseBool(env.STRICT_TX_VERIFICATION, true),
     openrouterApiKey: (env.OPENROUTER_API_KEY ?? "").trim(),
     agentLlmModel: (env.AGENT_LLM_MODEL ?? DEFAULT_AGENT_LLM_MODEL).trim(),
     merchantBaseUrl: env.MERCHANT_BASE_URL?.trim() || undefined,
@@ -61,6 +63,7 @@ export function createTestConfig(overrides: Partial<AgentConfig> = {}): AgentCon
     merchantPubkey: DEFAULT_MERCHANT_PUBKEY,
     attackerPubkey: DEFAULT_ATTACKER_PUBKEY,
     mockRelayerFallback: true,
+    strictTxVerification: true,
     openrouterApiKey: "",
     agentLlmModel: DEFAULT_AGENT_LLM_MODEL,
     allowedOrigins: [],
