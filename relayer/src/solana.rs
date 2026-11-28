@@ -19,6 +19,7 @@ pub const DEFAULT_PROGRAM_ID: &str = "AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVA
 pub const DEFAULT_RPC_URL: &str = "https://api.devnet.solana.com";
 pub const SYSTEM_PROGRAM_ID: Pubkey = Pubkey::new_from_array([0u8; 32]);
 pub const VAULT_POLICY_SIZE: usize = 115;
+pub const PENDING_PAYMENT_SIZE: usize = 100;
 const READONLY_RPC_MAX_RETRIES: usize = 2;
 const READONLY_RPC_BACKOFF: Duration = Duration::from_millis(120);
 
@@ -45,13 +46,7 @@ pub fn load_guardian_keypair() -> Result<Keypair, String> {
     let configured_path = std::env::var("GUARDIAN_KEYPAIR_PATH")
         .unwrap_or_else(|_| "./guardian-devnet.json".to_string());
 
-    let path = if Path::new(&configured_path).exists() {
-        configured_path
-    } else if configured_path == "./guardian-devnet.json"
-        && Path::new("relayer/guardian-devnet.json").exists()
-    {
-        "relayer/guardian-devnet.json".to_string()
-    } else {
+    let Some(path) = resolve_keypair_file_path(configured_path.trim()) else {
         return Err(format!(
             "guardian keypair file not found at '{configured_path}' (and no GUARDIAN_SECRET_KEY_BASE58 set)"
         ));
@@ -61,6 +56,66 @@ pub fn load_guardian_keypair() -> Result<Keypair, String> {
         .map_err(|e| format!("failed to read guardian keypair file '{path}': {e}"))?;
     parse_keypair_secret(content.trim())
         .map_err(|e| format!("invalid keypair format in '{path}': {e}"))
+}
+
+pub fn load_optional_demo_owner_keypair() -> Result<Option<Keypair>, String> {
+    resolve_optional_demo_owner_keypair(
+        std::env::var("DEMO_OWNER_SECRET_KEY_BASE58").ok().as_deref(),
+        std::env::var("DEMO_OWNER_SECRET_KEY").ok().as_deref(),
+        std::env::var("DEMO_OWNER_KEYPAIR_PATH").ok().as_deref(),
+    )
+}
+
+pub fn resolve_optional_demo_owner_keypair(
+    secret_base58: Option<&str>,
+    secret_raw: Option<&str>,
+    keypair_path: Option<&str>,
+) -> Result<Option<Keypair>, String> {
+    for (env_name, val_opt) in [
+        ("DEMO_OWNER_SECRET_KEY_BASE58", secret_base58),
+        ("DEMO_OWNER_SECRET_KEY", secret_raw),
+    ] {
+        if let Some(raw) = val_opt {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                return parse_keypair_secret(trimmed)
+                    .map(Some)
+                    .map_err(|e| format!("failed to parse {env_name}: {e}"));
+            }
+        }
+    }
+
+    if let Some(raw_path) = keypair_path {
+        let configured_path = raw_path.trim();
+        if !configured_path.is_empty() {
+            let Some(path) = resolve_keypair_file_path(configured_path) else {
+                return Err(format!(
+                    "demo owner keypair file not found at '{configured_path}'"
+                ));
+            };
+            let content = std::fs::read_to_string(&path)
+                .map_err(|e| format!("failed to read demo owner keypair file '{path}': {e}"))?;
+            return parse_keypair_secret(content.trim())
+                .map(Some)
+                .map_err(|e| format!("invalid keypair format in '{path}': {e}"));
+        }
+    }
+
+    Ok(None)
+}
+
+fn resolve_keypair_file_path(configured_path: &str) -> Option<String> {
+    if Path::new(configured_path).exists() {
+        return Some(configured_path.to_string());
+    }
+    let stripped = configured_path
+        .strip_prefix("./")
+        .unwrap_or(configured_path);
+    let relayer_prefixed = Path::new("relayer").join(stripped);
+    if relayer_prefixed.exists() {
+        return Some(relayer_prefixed.to_string_lossy().into_owned());
+    }
+    None
 }
 
 fn parse_keypair_secret(trimmed: &str) -> Result<Keypair, String> {
@@ -167,6 +222,74 @@ impl VaultPolicyState {
         out[114] = self.vault_bump;
         out
     }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PendingPaymentState {
+    pub policy: Pubkey,
+    pub recipient: Pubkey,
+    pub amount_lamports: u64,
+    pub nonce: u64,
+    pub reason_code: u8,
+    pub confidence_bps: u16,
+    pub created_at: i64,
+    pub bump: u8,
+}
+
+impl PendingPaymentState {
+    pub fn from_account_data(data: &[u8]) -> Result<Self, String> {
+        if data.len() < PENDING_PAYMENT_SIZE {
+            return Err(format!(
+                "PendingPayment account data too short: expected >= {PENDING_PAYMENT_SIZE} bytes, got {}",
+                data.len()
+            ));
+        }
+        let expected_disc = anchor_discriminator("account", "PendingPayment");
+        if data[0..8] != expected_disc {
+            return Err("invalid PendingPayment account discriminator".to_string());
+        }
+
+        let policy = read_pubkey(&data[8..40])?;
+        let recipient = read_pubkey(&data[40..72])?;
+        let amount_lamports = read_u64_le(&data[72..80])?;
+        let nonce = read_u64_le(&data[80..88])?;
+        let reason_code = data[88];
+        let confidence_bps = read_u16_le(&data[89..91])?;
+        let created_at = read_i64_le(&data[91..99])?;
+        let bump = data[99];
+
+        Ok(Self {
+            policy,
+            recipient,
+            amount_lamports,
+            nonce,
+            reason_code,
+            confidence_bps,
+            created_at,
+            bump,
+        })
+    }
+
+    pub fn to_account_data(&self) -> [u8; PENDING_PAYMENT_SIZE] {
+        let mut out = [0u8; PENDING_PAYMENT_SIZE];
+        out[0..8].copy_from_slice(&anchor_discriminator("account", "PendingPayment"));
+        out[8..40].copy_from_slice(self.policy.as_ref());
+        out[40..72].copy_from_slice(self.recipient.as_ref());
+        out[72..80].copy_from_slice(&self.amount_lamports.to_le_bytes());
+        out[80..88].copy_from_slice(&self.nonce.to_le_bytes());
+        out[88] = self.reason_code;
+        out[89..91].copy_from_slice(&self.confidence_bps.to_le_bytes());
+        out[91..99].copy_from_slice(&self.created_at.to_le_bytes());
+        out[99] = self.bump;
+        out
+    }
+}
+
+fn read_u16_le(slice: &[u8]) -> Result<u16, String> {
+    let arr: [u8; 2] = slice
+        .try_into()
+        .map_err(|_| "invalid u16 slice length".to_string())?;
+    Ok(u16::from_le_bytes(arr))
 }
 
 fn read_pubkey(slice: &[u8]) -> Result<Pubkey, String> {
@@ -292,6 +415,29 @@ pub fn build_deposit_ix(
             AccountMeta::new_readonly(*policy_pda, false),
             AccountMeta::new(*vault_pda, false),
             AccountMeta::new_readonly(SYSTEM_PROGRAM_ID, false),
+        ],
+        data,
+    }
+}
+
+pub fn build_approve_pending_ix(
+    program_id: &Pubkey,
+    owner: &Pubkey,
+    policy_pda: &Pubkey,
+    guardian: &Pubkey,
+    pending_pda: &Pubkey,
+    recipient: &Pubkey,
+) -> Instruction {
+    let data = anchor_discriminator("global", "approve_pending").to_vec();
+
+    Instruction {
+        program_id: *program_id,
+        accounts: vec![
+            AccountMeta::new(*owner, true),
+            AccountMeta::new_readonly(*policy_pda, false),
+            AccountMeta::new(*guardian, false),
+            AccountMeta::new(*pending_pda, false),
+            AccountMeta::new(*recipient, false),
         ],
         data,
     }
@@ -470,6 +616,11 @@ pub trait ChainGateway: Send + Sync {
         &'a self,
         policy_pda: &'a Pubkey,
     ) -> Pin<Box<dyn Future<Output = Result<Option<VaultPolicyState>, String>> + Send + 'a>>;
+
+    fn fetch_pending_payment<'a>(
+        &'a self,
+        pending_pda: &'a Pubkey,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<PendingPaymentState>, String>> + Send + 'a>>;
 
     fn get_balance<'a>(
         &'a self,
@@ -658,6 +809,55 @@ impl SolanaRpcClient {
         VaultPolicyState::from_account_data(&raw_bytes).map(Some)
     }
 
+    pub async fn fetch_pending_payment(
+        &self,
+        pending_pda: &Pubkey,
+    ) -> Result<Option<PendingPaymentState>, String> {
+        let res = self
+            .rpc_call_readonly(
+                "getAccountInfo",
+                json!([
+                    pending_pda.to_string(),
+                    { "encoding": "base64", "commitment": "confirmed" }
+                ]),
+            )
+            .await
+            .map_err(|e| e.message)?;
+
+        let value = match res.get("value") {
+            Some(v) if !v.is_null() => v,
+            _ => return Ok(None),
+        };
+
+        if value.get("lamports").and_then(|v| v.as_u64()) == Some(0) {
+            return Ok(None);
+        }
+
+        let owner_str = value
+            .get("owner")
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "missing account owner in getAccountInfo".to_string())?;
+        if owner_str != self.program_id.to_string() {
+            return Err(format!(
+                "PendingPayment account owner mismatch: expected {}, got {owner_str}",
+                self.program_id
+            ));
+        }
+
+        let b64_data = value
+            .get("data")
+            .and_then(|v| v.as_array())
+            .and_then(|arr| arr.first())
+            .and_then(|v| v.as_str())
+            .ok_or_else(|| "missing base64 account data".to_string())?;
+
+        let raw_bytes = STANDARD
+            .decode(b64_data)
+            .map_err(|e| format!("failed to decode PendingPayment base64: {e}"))?;
+
+        PendingPaymentState::from_account_data(&raw_bytes).map(Some)
+    }
+
     pub async fn get_balance(&self, pubkey: &Pubkey) -> Result<u64, String> {
         let res = self
             .rpc_call_readonly(
@@ -831,6 +1031,13 @@ impl ChainGateway for SolanaRpcClient {
         policy_pda: &'a Pubkey,
     ) -> Pin<Box<dyn Future<Output = Result<Option<VaultPolicyState>, String>> + Send + 'a>> {
         Box::pin(SolanaRpcClient::fetch_vault_policy(self, policy_pda))
+    }
+
+    fn fetch_pending_payment<'a>(
+        &'a self,
+        pending_pda: &'a Pubkey,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<PendingPaymentState>, String>> + Send + 'a>> {
+        Box::pin(SolanaRpcClient::fetch_pending_payment(self, pending_pda))
     }
 
     fn get_balance<'a>(
@@ -1020,6 +1227,113 @@ mod tests {
         assert_eq!(ix_escrow.accounts.len(), 6);
         assert!(!ix_escrow.accounts[4].is_writable);
         assert_eq!(ix_escrow.accounts[5].pubkey, SYSTEM_PROGRAM_ID);
+    }
+
+    #[test]
+    fn pending_payment_decodes_100_byte_layout_and_approve_reject_builders_match_idl() {
+        let policy = Pubkey::new_from_array([0x31u8; 32]);
+        let recipient = Pubkey::new_from_array([0x42u8; 32]);
+        let amount_lamports = 20_000_000u64;
+        let nonce = 4u64;
+        let reason_code = 1u8;
+        let confidence_bps = 9_450u16;
+        let created_at = 1_764_290_123i64;
+        let bump = 252u8;
+
+        let mut raw = [0u8; 100];
+        // Independent SHA-256("account:PendingPayment")[0..8]
+        raw[0..8].copy_from_slice(&[150, 214, 92, 78, 38, 231, 206, 14]);
+        raw[8..40].copy_from_slice(policy.as_ref());
+        raw[40..72].copy_from_slice(recipient.as_ref());
+        raw[72..80].copy_from_slice(&amount_lamports.to_le_bytes());
+        raw[80..88].copy_from_slice(&nonce.to_le_bytes());
+        raw[88] = reason_code;
+        raw[89..91].copy_from_slice(&confidence_bps.to_le_bytes());
+        raw[91..99].copy_from_slice(&created_at.to_le_bytes());
+        raw[99] = bump;
+
+        let decoded = PendingPaymentState::from_account_data(&raw).unwrap();
+        assert_eq!(decoded.policy, policy);
+        assert_eq!(decoded.recipient, recipient);
+        assert_eq!(decoded.amount_lamports, amount_lamports);
+        assert_eq!(decoded.nonce, nonce);
+        assert_eq!(decoded.reason_code, reason_code);
+        assert_eq!(decoded.confidence_bps, confidence_bps);
+        assert_eq!(decoded.created_at, created_at);
+        assert_eq!(decoded.bump, bump);
+        assert_eq!(decoded.to_account_data(), raw);
+
+        let mut wrong_disc = raw;
+        wrong_disc[0] ^= 0xff;
+        assert!(PendingPaymentState::from_account_data(&wrong_disc).is_err());
+        assert!(PendingPaymentState::from_account_data(&raw[..99]).is_err());
+
+        let program_id = Pubkey::from_str(DEFAULT_PROGRAM_ID).unwrap();
+        let owner = Pubkey::new_unique();
+        let guardian = Pubkey::new_unique();
+        let vault = Pubkey::new_unique();
+        let pending_pda = Pubkey::new_unique();
+
+        let ix_approve = build_approve_pending_ix(
+            &program_id,
+            &owner,
+            &policy,
+            &guardian,
+            &pending_pda,
+            &recipient,
+        );
+        // Independent SHA-256("global:approve_pending")[0..8]
+        assert_eq!(ix_approve.data, vec![171, 11, 173, 28, 199, 199, 129, 178]);
+        assert_eq!(ix_approve.accounts.len(), 5);
+        assert_eq!(ix_approve.accounts[0], AccountMeta::new(owner, true));
+        assert_eq!(ix_approve.accounts[1], AccountMeta::new_readonly(policy, false));
+        assert_eq!(ix_approve.accounts[2], AccountMeta::new(guardian, false));
+        assert_eq!(ix_approve.accounts[3], AccountMeta::new(pending_pda, false));
+        assert_eq!(ix_approve.accounts[4], AccountMeta::new(recipient, false));
+
+        let ix_reject = build_reject_pending_ix(
+            &program_id,
+            &owner,
+            &policy,
+            &vault,
+            &guardian,
+            &pending_pda,
+        );
+        // Independent SHA-256("global:reject_pending")[0..8]
+        assert_eq!(ix_reject.data, vec![238, 90, 25, 174, 160, 197, 129, 146]);
+        assert_eq!(ix_reject.accounts.len(), 5);
+        assert_eq!(ix_reject.accounts[0], AccountMeta::new(owner, true));
+        assert_eq!(ix_reject.accounts[1], AccountMeta::new(policy, false));
+        assert_eq!(ix_reject.accounts[2], AccountMeta::new(vault, false));
+        assert_eq!(ix_reject.accounts[3], AccountMeta::new(guardian, false));
+        assert_eq!(ix_reject.accounts[4], AccountMeta::new(pending_pda, false));
+    }
+
+    #[test]
+    fn demo_owner_keypair_loader_supports_none_base58_and_json_array() {
+        use solana_sdk::signature::Signer;
+
+        assert!(resolve_optional_demo_owner_keypair(None, None, None)
+            .unwrap()
+            .is_none());
+        assert!(resolve_optional_demo_owner_keypair(Some("   "), Some(""), Some(" "))
+            .unwrap()
+            .is_none());
+
+        let expected = Keypair::new_from_array([0x55u8; 32]);
+        let b58_full = bs58::encode(expected.to_bytes()).into_string();
+        let loaded_b58 =
+            resolve_optional_demo_owner_keypair(Some(&b58_full), None, None)
+                .unwrap()
+                .expect("expected Some(Keypair)");
+        assert_eq!(loaded_b58.pubkey(), expected.pubkey());
+
+        let json_arr = serde_json::to_string(&expected.to_bytes().to_vec()).unwrap();
+        let loaded_json =
+            resolve_optional_demo_owner_keypair(None, Some(&json_arr), None)
+                .unwrap()
+                .expect("expected Some(Keypair)");
+        assert_eq!(loaded_json.pubkey(), expected.pubkey());
     }
 
     #[test]

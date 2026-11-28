@@ -1,0 +1,6 @@
+# Never commit local env or keypair JSON files (e.g. intentlock-guardian.json, intentlock-demo-owner-v2.json)
+.env
+.env.*
+!.env.example
+*.json
+!idl.json

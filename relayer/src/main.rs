@@ -1,7 +1,8 @@
 use intentlock_relayer::api::{build_router, AppState};
 use intentlock_relayer::evaluator::BisonSemanticEvaluator;
 use intentlock_relayer::solana::{
-    load_guardian_keypair, SolanaRpcClient, DEFAULT_PROGRAM_ID, DEFAULT_RPC_URL,
+    load_guardian_keypair, load_optional_demo_owner_keypair, SolanaRpcClient, DEFAULT_PROGRAM_ID,
+    DEFAULT_RPC_URL,
 };
 use solana_sdk::pubkey::Pubkey;
 use solana_sdk::signature::Signer;
@@ -35,6 +36,8 @@ async fn main() {
     let guardian = load_guardian_keypair()
         .unwrap_or_else(|e| panic!("Failed to load Guardian keypair: {e}"));
     let guardian_pubkey = guardian.pubkey();
+    let demo_owner_opt = load_optional_demo_owner_keypair()
+        .unwrap_or_else(|e| panic!("Failed to load Demo Owner keypair: {e}"));
 
     let model = std::env::var("EVALUATOR_MODEL").unwrap_or_else(|_| "baseten/bison-1".to_string());
     let evaluator = Arc::new(BisonSemanticEvaluator::new(
@@ -43,13 +46,18 @@ async fn main() {
     ));
 
     let rpc = SolanaRpcClient::new(rpc_url.clone(), program_id);
-    let state = Arc::new(AppState::new(
+    let mut app_state = AppState::new(
         rpc,
         guardian,
         evaluator,
         model.clone(),
         std::env::var("RELAYER_API_KEY").ok(),
-    ));
+    );
+    if let Some(demo_owner) = demo_owner_opt {
+        app_state = app_state.with_demo_owner(demo_owner);
+    }
+    let demo_owner_pubkey = app_state.demo_owner.pubkey();
+    let state = Arc::new(app_state);
 
     let addr = format!("0.0.0.0:{port}");
     let listener = TcpListener::bind(&addr)
@@ -59,6 +67,7 @@ async fn main() {
     println!("IntentLock Relayer Guardian listening on http://{addr}");
     println!("  Program ID:      {program_id}");
     println!("  Guardian Pubkey: {guardian_pubkey}");
+    println!("  Demo Owner:      {demo_owner_pubkey}");
     println!("  Solana RPC:      {rpc_url}");
     println!("  Evaluator Model: {model}");
 

@@ -1,7 +1,8 @@
 use crate::evaluator::{EvaluationInput, SemanticEvaluator};
 use crate::solana::{
-    build_escrow_payment_ix, build_execute_payment_ix, derive_pending_pda, derive_policy_pda,
-    derive_vault_pda, ChainGateway, SolanaRpcClient, TxOutcome,
+    build_approve_pending_ix, build_escrow_payment_ix, build_execute_payment_ix,
+    build_reject_pending_ix, derive_pending_pda, derive_policy_pda, derive_vault_pda, ChainGateway,
+    SolanaRpcClient, TxOutcome,
 };
 use axum::extract::{DefaultBodyLimit, Path, State};
 use axum::http::{HeaderMap, StatusCode};
@@ -79,6 +80,7 @@ pub struct MetricsResponse {
 pub struct AppState {
     pub gateway: Arc<dyn ChainGateway>,
     pub guardian: Arc<Keypair>,
+    pub demo_owner: Arc<Keypair>,
     pub evaluator: Arc<dyn SemanticEvaluator>,
     pub evaluator_model: String,
     pub relayer_api_key: Option<String>,
@@ -161,10 +163,13 @@ impl AppState {
         let cleaned_api_key = relayer_api_key
             .map(|k| k.trim().to_string())
             .filter(|k| !k.is_empty());
+        let guardian_arc = Arc::new(guardian);
+        let demo_owner_arc = Arc::clone(&guardian_arc);
 
         Self {
             gateway,
-            guardian: Arc::new(guardian),
+            guardian: guardian_arc,
+            demo_owner: demo_owner_arc,
             evaluator,
             evaluator_model,
             relayer_api_key: cleaned_api_key,
@@ -178,6 +183,11 @@ impl AppState {
             escrowed_count: AtomicU64::new(0),
             blocked_onchain_count: AtomicU64::new(0),
         }
+    }
+
+    pub fn with_demo_owner(mut self, demo_owner: Keypair) -> Self {
+        self.demo_owner = Arc::new(demo_owner);
+        self
     }
 
     async fn owner_lock(&self, owner: Pubkey) -> Arc<Mutex<()>> {
@@ -306,6 +316,10 @@ impl AppState {
             pending_pda: response.pending_pda.clone(),
         };
 
+        self.push_audit_event(event).await;
+    }
+
+    async fn push_audit_event(&self, event: AuditEvent) {
         let mut events = self.events.lock().await;
         if events.len() >= MAX_AUDIT_EVENTS {
             events.pop_back();
@@ -319,6 +333,7 @@ pub struct HealthResponse {
     pub ok: bool,
     pub program_id: String,
     pub guardian_pubkey: String,
+    pub demo_owner_pubkey: String,
     pub evaluator_model: String,
 }
 
@@ -365,6 +380,18 @@ pub struct PayResponse {
     pub total_latency_ms: u64,
 }
 
+#[derive(Deserialize)]
+pub struct ResolvePendingRequest {
+    pub pending_pda: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ResolvePendingResponse {
+    pub status: String,
+    pub tx_signature: String,
+    pub explorer_url: String,
+}
+
 #[derive(Serialize)]
 struct ErrorResponse {
     error: String,
@@ -375,6 +402,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/health", get(health_handler))
         .route("/policy/{owner_pubkey}", get(policy_handler))
         .route("/pay", post(pay_handler))
+        .route("/approve", post(approve_handler))
+        .route("/reject", post(reject_handler))
         .route("/events", get(events_handler))
         .route("/metrics", get(metrics_handler))
         .layer(DefaultBodyLimit::max(64 * 1024))
@@ -387,6 +416,7 @@ async fn health_handler(State(state): State<Arc<AppState>>) -> Json<HealthRespon
         ok: true,
         program_id: state.gateway.program_id().to_string(),
         guardian_pubkey: state.guardian.pubkey().to_string(),
+        demo_owner_pubkey: state.demo_owner.pubkey().to_string(),
         evaluator_model: state.evaluator_model.clone(),
     })
 }
@@ -791,6 +821,222 @@ async fn pay_handler(
                 .await;
             (StatusCode::OK, Json(resp)).into_response()
         }
+        Err(err) => (
+            StatusCode::BAD_GATEWAY,
+            Json(ErrorResponse {
+                error: format!("Solana RPC execution error: {err}"),
+            }),
+        )
+            .into_response(),
+    }
+}
+
+async fn approve_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<ResolvePendingRequest>,
+) -> Response {
+    resolve_pending_handler(state, headers, req, true).await
+}
+
+async fn reject_handler(
+    State(state): State<Arc<AppState>>,
+    headers: HeaderMap,
+    Json(req): Json<ResolvePendingRequest>,
+) -> Response {
+    resolve_pending_handler(state, headers, req, false).await
+}
+
+async fn resolve_pending_handler(
+    state: Arc<AppState>,
+    headers: HeaderMap,
+    req: ResolvePendingRequest,
+    is_approve: bool,
+) -> Response {
+    let total_start = Instant::now();
+
+    if let Some(expected_key) = &state.relayer_api_key {
+        let provided = headers
+            .get("x-relayer-key")
+            .and_then(|v| v.to_str().ok())
+            .unwrap_or("");
+        if !constant_time_eq_str(expected_key, provided) {
+            return (
+                StatusCode::UNAUTHORIZED,
+                Json(ErrorResponse {
+                    error: "Unauthorized: missing or invalid x-relayer-key".to_string(),
+                }),
+            )
+                .into_response();
+        }
+    }
+
+    if !state.check_rate_limit().await {
+        return (
+            StatusCode::TOO_MANY_REQUESTS,
+            Json(ErrorResponse {
+                error: "Rate limit exceeded".to_string(),
+            }),
+        )
+            .into_response();
+    }
+
+    let pending_pda = match Pubkey::from_str(req.pending_pda.trim()) {
+        Ok(pk) => pk,
+        Err(_) => {
+            return (
+                StatusCode::BAD_REQUEST,
+                Json(ErrorResponse {
+                    error: "Invalid pending_pda Base58 address".to_string(),
+                }),
+            )
+                .into_response();
+        }
+    };
+
+    let program_id = state.gateway.program_id();
+    let owner_pubkey = state.demo_owner.pubkey();
+    let (policy_pda, _) = derive_policy_pda(&owner_pubkey, &program_id);
+    let (vault_pda, _) = derive_vault_pda(&owner_pubkey, &program_id);
+
+    let owner_mutex = state.owner_lock(owner_pubkey).await;
+    let _owner_guard = owner_mutex.lock().await;
+
+    let (policy_res, pending_res) = tokio::join!(
+        state.gateway.fetch_vault_policy(&policy_pda),
+        state.gateway.fetch_pending_payment(&pending_pda)
+    );
+
+    let policy = match policy_res {
+        Ok(Some(p)) => p,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: "VaultPolicy PDA is not initialized for configured demo owner"
+                        .to_string(),
+                }),
+            )
+                .into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(ErrorResponse {
+                    error: format!("Solana RPC error fetching VaultPolicy: {err}"),
+                }),
+            )
+                .into_response();
+        }
+    };
+
+    let pending = match pending_res {
+        Ok(Some(p)) => p,
+        Ok(None) => {
+            return (
+                StatusCode::NOT_FOUND,
+                Json(ErrorResponse {
+                    error: "PendingPayment PDA not found or already resolved".to_string(),
+                }),
+            )
+                .into_response();
+        }
+        Err(err) => {
+            return (
+                StatusCode::BAD_GATEWAY,
+                Json(ErrorResponse {
+                    error: format!("Solana RPC error fetching PendingPayment: {err}"),
+                }),
+            )
+                .into_response();
+        }
+    };
+
+    let (expected_pending_pda, _) = derive_pending_pda(&policy_pda, pending.nonce, &program_id);
+    if pending.policy != policy_pda || expected_pending_pda != pending_pda {
+        return (
+            StatusCode::BAD_REQUEST,
+            Json(ErrorResponse {
+                error: "PendingPayment PDA does not belong to configured demo owner policy"
+                    .to_string(),
+            }),
+        )
+            .into_response();
+    }
+
+    let (ix, status_label, audit_label) = if is_approve {
+        (
+            build_approve_pending_ix(
+                &program_id,
+                &owner_pubkey,
+                &policy_pda,
+                &policy.guardian,
+                &pending_pda,
+                &pending.recipient,
+            ),
+            "approved",
+            "OWNER_APPROVED",
+        )
+    } else {
+        (
+            build_reject_pending_ix(
+                &program_id,
+                &owner_pubkey,
+                &policy_pda,
+                &vault_pda,
+                &policy.guardian,
+                &pending_pda,
+            ),
+            "rejected",
+            "OWNER_REJECTED",
+        )
+    };
+
+    match state
+        .gateway
+        .simulate_and_send_tx(ix, &owner_pubkey, &[state.demo_owner.as_ref()])
+        .await
+    {
+        Ok(TxOutcome::Confirmed { signature }) => {
+            let timestamp_ms = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_millis() as u64;
+            state
+                .push_audit_event(AuditEvent {
+                    timestamp_ms,
+                    owner_pubkey: owner_pubkey.to_string(),
+                    recipient: pending.recipient.to_string(),
+                    amount_lamports: pending.amount_lamports,
+                    status: status_label.to_string(),
+                    reason_code: pending.reason_code,
+                    reason_label: audit_label.to_string(),
+                    confidence_bps: pending.confidence_bps,
+                    evaluator_latency_ms: 0,
+                    total_latency_ms: total_start.elapsed().as_millis() as u64,
+                    tx_signature: Some(signature.clone()),
+                    pending_pda: Some(pending_pda.to_string()),
+                })
+                .await;
+
+            let resp = ResolvePendingResponse {
+                status: status_label.to_string(),
+                explorer_url: format!("https://explorer.solana.com/tx/{signature}?cluster=devnet"),
+                tx_signature: signature,
+            };
+            (StatusCode::OK, Json(resp)).into_response()
+        }
+        Ok(TxOutcome::BlockedOnChain {
+            reason_label,
+            reason_text,
+            ..
+        }) => (
+            StatusCode::UNPROCESSABLE_ENTITY,
+            Json(ErrorResponse {
+                error: format!("{reason_label}: {reason_text}"),
+            }),
+        )
+            .into_response(),
         Err(err) => (
             StatusCode::BAD_GATEWAY,
             Json(ErrorResponse {

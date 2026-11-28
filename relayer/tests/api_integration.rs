@@ -4,12 +4,12 @@ use axum::{Json, Router};
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine;
 use intentlock_relayer::api::{
-    build_router, AppState, EventsResponse, MetricsResponse, PayResponse,
+    build_router, AppState, EventsResponse, MetricsResponse, PayResponse, ResolvePendingResponse,
 };
 use intentlock_relayer::evaluator::BisonSemanticEvaluator;
 use intentlock_relayer::solana::{
-    derive_pending_pda, derive_policy_pda, derive_vault_pda, ChainGateway, SolanaRpcClient,
-    TxOutcome, VaultPolicyState, DEFAULT_PROGRAM_ID,
+    derive_pending_pda, derive_policy_pda, derive_vault_pda, ChainGateway, PendingPaymentState,
+    SolanaRpcClient, TxOutcome, VaultPolicyState, DEFAULT_PROGRAM_ID,
 };
 use reqwest::Client;
 use serde_json::{json, Value};
@@ -43,6 +43,13 @@ impl ChainGateway for FakeChainGateway {
     ) -> Pin<Box<dyn Future<Output = Result<Option<VaultPolicyState>, String>> + Send + 'a>> {
         let policy = self.policy.clone();
         Box::pin(async move { Ok(policy) })
+    }
+
+    fn fetch_pending_payment<'a>(
+        &'a self,
+        _pending_pda: &'a Pubkey,
+    ) -> Pin<Box<dyn Future<Output = Result<Option<PendingPaymentState>, String>> + Send + 'a>> {
+        Box::pin(async move { Ok(None) })
     }
 
     fn get_balance<'a>(
@@ -988,4 +995,269 @@ async fn pay_rejects_recipient_aliasing_vault_or_policy_pda() {
     }
 
     assert_eq!(gateway.tx_count.load(Ordering::SeqCst), 0);
+}
+
+#[tokio::test]
+async fn approve_and_reject_endpoints_sign_with_distinct_demo_owner_and_validate_pending_pda() {
+    let program_id = Pubkey::from_str(DEFAULT_PROGRAM_ID).unwrap();
+    let guardian = Keypair::new();
+    let demo_owner = Keypair::new();
+    let guardian_pub = guardian.pubkey();
+    let demo_owner_pub = demo_owner.pubkey();
+    assert_ne!(guardian_pub, demo_owner_pub);
+
+    let (policy_pda, _) = derive_policy_pda(&demo_owner_pub, &program_id);
+    let (vault_pda, _) = derive_vault_pda(&demo_owner_pub, &program_id);
+    let nonce = 7u64;
+    let (pending_pda, bump) = derive_pending_pda(&policy_pda, nonce, &program_id);
+    let recipient = Pubkey::new_unique();
+
+    let policy_bytes = make_policy_state(demo_owner_pub, guardian_pub, nonce + 1).to_account_data();
+    let pending_bytes = PendingPaymentState {
+        policy: policy_pda,
+        recipient,
+        amount_lamports: 20_000_000,
+        nonce,
+        reason_code: 1,
+        confidence_bps: 9_400,
+        created_at: 1_764_290_000,
+        bump,
+    }
+    .to_account_data();
+
+    // Foreign pending payment belonging to a different owner's policy
+    let foreign_owner = Pubkey::new_unique();
+    let (foreign_policy_pda, _) = derive_policy_pda(&foreign_owner, &program_id);
+    let (foreign_pending_pda, foreign_bump) =
+        derive_pending_pda(&foreign_policy_pda, 0, &program_id);
+    let foreign_pending_bytes = PendingPaymentState {
+        policy: foreign_policy_pda,
+        recipient,
+        amount_lamports: 20_000_000,
+        nonce: 0,
+        reason_code: 1,
+        confidence_bps: 9_000,
+        created_at: 1_764_290_000,
+        bump: foreign_bump,
+    }
+    .to_account_data();
+
+    let last_ix_data: Arc<std::sync::Mutex<Option<Vec<u8>>>> = Arc::new(std::sync::Mutex::new(None));
+    let last_ix_accounts: Arc<std::sync::Mutex<Option<Vec<Pubkey>>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let last_fee_payer: Arc<std::sync::Mutex<Option<Pubkey>>> =
+        Arc::new(std::sync::Mutex::new(None));
+    let send_count = Arc::new(AtomicUsize::new(0));
+
+    let ix_data_ref = Arc::clone(&last_ix_data);
+    let ix_accts_ref = Arc::clone(&last_ix_accounts);
+    let fee_payer_ref = Arc::clone(&last_fee_payer);
+    let send_count_ref = Arc::clone(&send_count);
+
+    let app = Router::new().route(
+        "/",
+        post(move |Json(body): Json<Value>| {
+            let ix_data_ref = Arc::clone(&ix_data_ref);
+            let ix_accts_ref = Arc::clone(&ix_accts_ref);
+            let fee_payer_ref = Arc::clone(&fee_payer_ref);
+            let send_count_ref = Arc::clone(&send_count_ref);
+            async move {
+                let method = body["method"].as_str().unwrap_or("");
+                let id = body["id"].clone();
+                let result = match method {
+                    "getAccountInfo" => {
+                        let requested = body["params"][0].as_str().unwrap_or("");
+                        if requested == policy_pda.to_string() {
+                            json!({
+                                "value": {
+                                    "data": [STANDARD.encode(policy_bytes), "base64"],
+                                    "executable": false,
+                                    "lamports": 1_690_000,
+                                    "owner": program_id.to_string(),
+                                    "rentEpoch": 0
+                                }
+                            })
+                        } else if requested == pending_pda.to_string() {
+                            json!({
+                                "value": {
+                                    "data": [STANDARD.encode(pending_bytes), "base64"],
+                                    "executable": false,
+                                    "lamports": 21_590_000,
+                                    "owner": program_id.to_string(),
+                                    "rentEpoch": 0
+                                }
+                            })
+                        } else if requested == foreign_pending_pda.to_string() {
+                            json!({
+                                "value": {
+                                    "data": [STANDARD.encode(foreign_pending_bytes), "base64"],
+                                    "executable": false,
+                                    "lamports": 21_590_000,
+                                    "owner": program_id.to_string(),
+                                    "rentEpoch": 0
+                                }
+                            })
+                        } else {
+                            json!({ "value": null })
+                        }
+                    }
+                    "getLatestBlockhash" => json!({
+                        "value": {
+                            "blockhash": Hash::new_from_array([7u8; 32]).to_string(),
+                            "lastValidBlockHeight": 1000
+                        }
+                    }),
+                    "simulateTransaction" => {
+                        let tx_b64 = body["params"][0].as_str().unwrap_or("");
+                        let tx_bytes = STANDARD.decode(tx_b64).unwrap();
+                        #[allow(deprecated)]
+                        let tx: solana_sdk::transaction::Transaction =
+                            bincode::deserialize(&tx_bytes).unwrap();
+                        tx.verify().expect("transaction signature must verify");
+                        *fee_payer_ref.lock().unwrap() =
+                            tx.message.account_keys.first().copied();
+                        let compiled = &tx.message.instructions[0];
+                        *ix_data_ref.lock().unwrap() = Some(compiled.data.clone());
+                        let resolved_accts: Vec<Pubkey> = compiled
+                            .accounts
+                            .iter()
+                            .map(|&idx| tx.message.account_keys[usize::from(idx)])
+                            .collect();
+                        *ix_accts_ref.lock().unwrap() = Some(resolved_accts);
+                        json!({ "value": { "err": null, "logs": [] } })
+                    }
+                    "sendTransaction" => {
+                        send_count_ref.fetch_add(1, Ordering::SeqCst);
+                        let sig = solana_sdk::signature::Signature::from([11u8; 64]).to_string();
+                        return Json(json!({ "jsonrpc": "2.0", "id": id, "result": sig }));
+                    }
+                    "getSignatureStatuses" => json!({
+                        "value": [{
+                            "slot": 77,
+                            "confirmations": 1,
+                            "err": null,
+                            "confirmationStatus": "confirmed"
+                        }]
+                    }),
+                    _ => json!(null),
+                };
+                Json(json!({ "jsonrpc": "2.0", "id": id, "result": result }))
+            }
+        }),
+    );
+
+    let rpc_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let rpc_addr = rpc_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(rpc_listener, app).await.unwrap();
+    });
+
+    let rpc = SolanaRpcClient::new(format!("http://{rpc_addr}"), program_id);
+    let evaluator = Arc::new(BisonSemanticEvaluator::new(
+        None,
+        "baseten/bison-1".to_string(),
+    ));
+    let state = Arc::new(
+        AppState::new(
+            rpc,
+            guardian,
+            evaluator,
+            "baseten/bison-1".to_string(),
+            None,
+        )
+        .with_demo_owner(demo_owner),
+    );
+    let relayer_listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let relayer_addr = relayer_listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(relayer_listener, build_router(state))
+            .await
+            .unwrap();
+    });
+    let relayer_url = format!("http://{relayer_addr}");
+    let client = Client::new();
+
+    // 0. /health exposes both guardian_pubkey and demo_owner_pubkey
+    let health: Value = client
+        .get(format!("{relayer_url}/health"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(health["guardian_pubkey"], guardian_pub.to_string());
+    assert_eq!(health["demo_owner_pubkey"], demo_owner_pub.to_string());
+
+    // 1. POST /approve signs approve_pending with demo_owner (not guardian!)
+    let approve_http = client
+        .post(format!("{relayer_url}/approve"))
+        .json(&json!({ "pending_pda": pending_pda.to_string() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(approve_http.status(), StatusCode::OK);
+    let approve_resp: ResolvePendingResponse = approve_http.json().await.unwrap();
+    assert_eq!(approve_resp.status, "approved");
+    assert!(approve_resp.explorer_url.contains("?cluster=devnet"));
+    assert!(approve_resp.explorer_url.contains(&approve_resp.tx_signature));
+    assert_eq!(*last_fee_payer.lock().unwrap(), Some(demo_owner_pub));
+    assert_eq!(
+        last_ix_data.lock().unwrap().as_deref(),
+        Some(&[171u8, 11, 173, 28, 199, 199, 129, 178][..])
+    );
+    assert_eq!(
+        last_ix_accounts.lock().unwrap().as_deref(),
+        Some(&[demo_owner_pub, policy_pda, guardian_pub, pending_pda, recipient][..])
+    );
+
+    // 2. POST /reject signs reject_pending with demo_owner
+    let reject_http = client
+        .post(format!("{relayer_url}/reject"))
+        .json(&json!({ "pending_pda": pending_pda.to_string() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(reject_http.status(), StatusCode::OK);
+    let reject_resp: ResolvePendingResponse = reject_http.json().await.unwrap();
+    assert_eq!(reject_resp.status, "rejected");
+    assert!(reject_resp.explorer_url.contains("?cluster=devnet"));
+    assert_eq!(*last_fee_payer.lock().unwrap(), Some(demo_owner_pub));
+    assert_eq!(
+        last_ix_data.lock().unwrap().as_deref(),
+        Some(&[238u8, 90, 25, 174, 160, 197, 129, 146][..])
+    );
+    assert_eq!(
+        last_ix_accounts.lock().unwrap().as_deref(),
+        Some(&[demo_owner_pub, policy_pda, vault_pda, guardian_pub, pending_pda][..])
+    );
+    assert_eq!(send_count.load(Ordering::SeqCst), 2);
+
+    // 3. Invalid Base58 -> 400 Bad Request
+    let invalid_resp = client
+        .post(format!("{relayer_url}/approve"))
+        .json(&json!({ "pending_pda": "not-base58!!!" }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid_resp.status(), StatusCode::BAD_REQUEST);
+
+    // 4. Non-existent / already closed PendingPayment -> 404 Not Found
+    let missing_resp = client
+        .post(format!("{relayer_url}/reject"))
+        .json(&json!({ "pending_pda": Pubkey::new_unique().to_string() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
+
+    // 5. Foreign PendingPayment belonging to another owner's policy -> 400 Bad Request
+    let foreign_resp = client
+        .post(format!("{relayer_url}/approve"))
+        .json(&json!({ "pending_pda": foreign_pending_pda.to_string() }))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(foreign_resp.status(), StatusCode::BAD_REQUEST);
+    assert_eq!(send_count.load(Ordering::SeqCst), 2);
 }
