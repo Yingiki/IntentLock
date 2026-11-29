@@ -8,6 +8,10 @@ export type PhantomProvider = {
   disconnect: () => Promise<void>
   signTransaction: <T extends Transaction | VersionedTransaction>(tx: T) => Promise<T>
   signAllTransactions: <T extends Transaction | VersionedTransaction>(txs: T[]) => Promise<T[]>
+  signAndSendTransaction: <T extends Transaction | VersionedTransaction>(
+    tx: T,
+    opts?: { skipPreflight?: boolean; maxRetries?: number },
+  ) => Promise<{ signature: string }>
   on: (event: 'accountChanged' | 'disconnect', handler: (arg?: PublicKey | null) => void) => void
   removeListener?: (event: string, handler: (...args: unknown[]) => void) => void
 }
