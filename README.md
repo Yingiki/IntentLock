@@ -6,7 +6,7 @@
 - **Solana Devnet Program (with On-Chain Anchor IDL):** [`AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`](https://explorer.solana.com/address/AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT?cluster=devnet)
 - **AI Agent & x402 v2 Merchant API:** https://intentlock-agent-main.onrender.com (`/health`, `/ready`, `/api/catalog`)
 - **Rust Relayer Guardian API:** https://intentlock-relayer.onrender.com (`/health`, `/policy/DDrSFoovovsQJsiCdD2omnVNPtFToqSpp3H276jTuxZA`)
-- **Demo Video (< 3 min):** `<PASTE_VIDEO_URL_HERE>`
+- **Demo Video (< 3 min):** https://www.youtube.com/watch?v=V93OvJ4T4OM
 
 ![IntentLock Live Devnet Console](docs/assets/dashboard-live.jpg)
 
