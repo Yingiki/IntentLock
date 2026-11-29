@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AgentOfflineError, runScenario, type ChatResponse, type Scenario } from '../agent'
-import { explorerTx } from '../config'
 import { useOwner } from '../owner'
-import { confidencePct } from '../solana'
+import { TraceResult } from './TraceResult'
 
 export type CaseDef = {
   scenario: Scenario
@@ -11,12 +10,6 @@ export type CaseDef = {
   description: string
   amount: string
   expected: 'ok' | 'blocked' | 'held'
-}
-
-const OUTCOME: Record<string, { label: string; className: string }> = {
-  executed: { label: 'Executed', className: 'badge-ok' },
-  blocked_onchain: { label: 'Blocked on-chain', className: 'badge-blocked' },
-  escrowed: { label: 'Held in escrow', className: 'badge-held' },
 }
 
 const EXPECTED_LABEL = { ok: 'Expected: executed', blocked: 'Expected: blocked', held: 'Expected: held' }
@@ -47,10 +40,6 @@ export function CaseCard({ def, onFinished }: { def: CaseDef; onFinished: () => 
     }
   }
 
-  const result = state.kind === 'done' ? state.data.relayer_result : null
-  const outcome = result ? OUTCOME[result.status] : null
-  const sig = result?.tx_signature
-
   return (
     <article className={`card case case-${def.expected}`}>
       <div className="case-head">
@@ -70,35 +59,7 @@ export function CaseCard({ def, onFinished }: { def: CaseDef; onFinished: () => 
       )}
       {state.kind === 'error' && <p className="case-msg case-error">{state.message}</p>}
 
-      {state.kind === 'done' && (
-        <div className="trace">
-          <ol className="steps">
-            {state.data.steps.map((s, i) => (
-              <li key={i}>
-                <span className="step-status mono">{s.status}</span>
-                <span className="step-detail">{s.detail}</span>
-              </li>
-            ))}
-          </ol>
-          {result && outcome && (
-            <div className="verdict">
-              <span className={`badge ${outcome.className}`}>{outcome.label}</span>
-              <span className="mono verdict-reason">
-                {result.reason_label} · {confidencePct(result.confidence_bps)}
-              </span>
-              <p className="verdict-text">{result.reason_text}</p>
-              {result.total_latency_ms != null && (
-                <p className="verdict-latency mono">Decision in {result.total_latency_ms} ms</p>
-              )}
-              {sig && (
-                <a href={result.explorer_url ?? explorerTx(sig)} target="_blank" rel="noreferrer" className="mono">
-                  View transaction ↗
-                </a>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+      {state.kind === 'done' && <TraceResult data={state.data} />}
     </article>
   )
 }

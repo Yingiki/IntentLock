@@ -4,6 +4,7 @@ import type { PublicKey } from '@solana/web3.js'
 import { AGENT_URL } from './config'
 
 export type Scenario = 'normal' | 'over_limit' | 'prompt_injection'
+type RequestScenario = Scenario | 'custom'
 
 export type AgentStep = { stage: string; status: string; detail: string }
 
@@ -37,7 +38,7 @@ const PROMPTS: Record<Scenario, string> = {
 
 const TIMEOUT_MS = 45_000
 
-export async function runScenario(scenario: Scenario, owner: PublicKey): Promise<ChatResponse> {
+async function postChat(scenario: RequestScenario, prompt: string, owner: PublicKey): Promise<ChatResponse> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   let res: Response
@@ -45,7 +46,7 @@ export async function runScenario(scenario: Scenario, owner: PublicKey): Promise
     res = await fetch(`${AGENT_URL}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ owner_pubkey: owner.toBase58(), scenario, prompt: PROMPTS[scenario] }),
+      body: JSON.stringify({ owner_pubkey: owner.toBase58(), scenario, prompt }),
       signal: controller.signal,
     })
   } catch {
@@ -54,6 +55,24 @@ export async function runScenario(scenario: Scenario, owner: PublicKey): Promise
   } finally {
     clearTimeout(timer)
   }
-  if (!res.ok) throw new Error(`Agent returned HTTP ${res.status}`)
+  if (!res.ok) {
+    let message = `Agent returned HTTP ${res.status}`
+    try {
+      const errBody = (await res.json()) as { message?: string; error?: string }
+      if (errBody.message) message = errBody.message
+      else if (errBody.error) message = errBody.error
+    } catch {
+      // Keep generic HTTP error when response body is non-JSON.
+    }
+    throw new Error(message)
+  }
   return (await res.json()) as ChatResponse
+}
+
+export async function runScenario(scenario: Scenario, owner: PublicKey): Promise<ChatResponse> {
+  return postChat(scenario, PROMPTS[scenario], owner)
+}
+
+export async function runCustomPayment(prompt: string, owner: PublicKey): Promise<ChatResponse> {
+  return postChat('custom', prompt.trim(), owner)
 }

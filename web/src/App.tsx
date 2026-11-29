@@ -1,3 +1,4 @@
+import { AgentPaymentBox } from './components/AgentPaymentBox'
 import { Cases } from './components/Cases'
 import { EscrowQueue } from './components/EscrowQueue'
 import { Header } from './components/Header'
@@ -32,6 +33,7 @@ function Console() {
         <>
           <VaultStatus vault={vault} />
           <Cases onFinished={refreshAll} />
+          <AgentPaymentBox key={owner.toBase58()} onFinished={refreshAll} />
           <EscrowQueue pending={pending} policy={vault.policy} onResolved={vault.refresh} />
         </>
       )}

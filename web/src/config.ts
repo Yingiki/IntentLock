@@ -2,13 +2,14 @@
 import { PublicKey } from '@solana/web3.js'
 
 const env = import.meta.env
+const trimSlash = (url: string) => url.replace(/\/+$/, '')
 
 export const PROGRAM_ID = new PublicKey(
   env.VITE_PROGRAM_ID ?? 'AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT',
 )
 export const RPC_URL: string = env.VITE_SOLANA_RPC_URL ?? 'https://api.devnet.solana.com'
-export const RELAYER_URL: string = env.VITE_RELAYER_URL ?? 'http://localhost:8080'
-export const AGENT_URL: string = env.VITE_AGENT_URL ?? 'http://localhost:8081'
+export const RELAYER_URL: string = trimSlash(env.VITE_RELAYER_URL ?? 'http://localhost:8080')
+export const AGENT_URL: string = trimSlash(env.VITE_AGENT_URL ?? 'http://localhost:8081')
 
 // Demo account owner (no login: the web always shows this policy).
 export const DEMO_OWNER = new PublicKey(
