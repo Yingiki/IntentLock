@@ -1,6 +1,7 @@
 // Agent client (agent/spec.md §4, POST /chat). The web never fakes results:
 // if the agent does not respond, it reports "Agent offline".
-import { AGENT_URL, DEMO_OWNER } from './config'
+import type { PublicKey } from '@solana/web3.js'
+import { AGENT_URL } from './config'
 
 export type Scenario = 'normal' | 'over_limit' | 'prompt_injection'
 
@@ -36,7 +37,7 @@ const PROMPTS: Record<Scenario, string> = {
 
 const TIMEOUT_MS = 45_000
 
-export async function runScenario(scenario: Scenario): Promise<ChatResponse> {
+export async function runScenario(scenario: Scenario, owner: PublicKey): Promise<ChatResponse> {
   const controller = new AbortController()
   const timer = setTimeout(() => controller.abort(), TIMEOUT_MS)
   let res: Response
@@ -44,7 +45,7 @@ export async function runScenario(scenario: Scenario): Promise<ChatResponse> {
     res = await fetch(`${AGENT_URL}/chat`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ owner_pubkey: DEMO_OWNER.toBase58(), scenario, prompt: PROMPTS[scenario] }),
+      body: JSON.stringify({ owner_pubkey: owner.toBase58(), scenario, prompt: PROMPTS[scenario] }),
       signal: controller.signal,
     })
   } catch {

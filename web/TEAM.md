@@ -23,6 +23,16 @@ What we decided:
 
 The owner key lives on the server **only because this is a devnet demo**. In a real product the owner signs with their own wallet. The README must say this.
 
+### Optional: use your own wallet
+
+The demo vault stays the default, so nobody has to log in. Visitors who want proof that it really works can click **"Use your own wallet"**:
+
+1. Phantom connects (Testnet Mode, Solana Devnet).
+2. If the wallet has no policy, **"Create my vault"** signs one transaction: `initialize_policy` (0.05 SOL per payment, 0.15 SOL daily, guardian = the relayer's `guardian_pubkey` from `GET /health`) plus `deposit` of 0.1 SOL.
+3. The three **Run** buttons send the visitor's wallet as `owner_pubkey`, and the relayer signs as guardian, exactly like the demo.
+4. **Approve / Reject are signed in the visitor's own Phantom**: the relayer never holds their key. This is how a real deployment works.
+5. **"Withdraw my SOL"** empties their vault back to their wallet; **"Back to demo vault"** returns to the shared demo.
+
 ## 2. Demo account (already created on devnet)
 
 | Role | Public address |

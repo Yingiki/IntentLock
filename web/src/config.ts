@@ -12,7 +12,7 @@ export const AGENT_URL: string = env.VITE_AGENT_URL ?? 'http://localhost:8081'
 
 // Demo account owner (no login: the web always shows this policy).
 export const DEMO_OWNER = new PublicKey(
-  env.VITE_DEMO_OWNER ?? 'AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv',
+  env.VITE_DEMO_OWNER ?? 'DDrSFoovovsQJsiCdD2omnVNPtFToqSpp3H276jTuxZA',
 )
 
 // Demo addresses (agent/.env.example).

@@ -7,7 +7,8 @@ export function VaultStatus({ vault }: { vault: VaultState }) {
   const { policy, vaultLamports, loading, error } = vault
 
   if (loading) return <section className="card status">Loading demo vault from devnet…</section>
-  if (error || !policy) return <section className="card status status-error">{error}</section>
+  if (error) return <section className="card status status-error">{error}</section>
+  if (!policy) return <section className="card status status-error">No IntentLock policy found for this owner on devnet.</section>
 
   const spent = lamportsToSol(policy.spentTodayLamports)
   const daily = lamportsToSol(policy.dailyLimitLamports)

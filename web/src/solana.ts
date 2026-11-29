@@ -1,6 +1,6 @@
 // IntentLock program access layer: PDAs, reads and error mapping.
 // No UI here: rendering lives in the components.
-import { AnchorProvider, BN, Program, type Idl, type Wallet } from '@coral-xyz/anchor'
+import { AnchorProvider, BN, Program, type Idl } from '@coral-xyz/anchor'
 import { Connection, Keypair, PublicKey, Transaction, VersionedTransaction } from '@solana/web3.js'
 import idlJson from './idl.json'
 import { PROGRAM_ID, RPC_URL } from './config'
@@ -24,10 +24,12 @@ export const pendingPda = (policy: PublicKey, nonce: BN | number) =>
 
 // ---------- Anchor client ----------
 
+/** What AnchorProvider accepts as a wallet: publicKey + signing (no payer needed). */
+export type AnchorWallet = ConstructorParameters<typeof AnchorProvider>[1]
+
 /** Read-only wallet: lets us read accounts without connecting Phantom. */
-const readOnlyWallet: Wallet = {
+const readOnlyWallet: AnchorWallet = {
   publicKey: Keypair.generate().publicKey,
-  payer: Keypair.generate(),
   signTransaction: async <T extends Transaction | VersionedTransaction>(): Promise<T> => {
     throw new Error('Read-only')
   },
@@ -36,7 +38,7 @@ const readOnlyWallet: Wallet = {
   },
 }
 
-export const getProgram = (wallet: Wallet = readOnlyWallet) =>
+export const getProgram = (wallet: AnchorWallet = readOnlyWallet) =>
   new Program(idl, PROGRAM_ID, new AnchorProvider(connection, wallet, { commitment: 'confirmed' }))
 
 // ---------- Account types (camelCase IDL) ----------

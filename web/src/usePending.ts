@@ -1,6 +1,6 @@
-// Reads the demo account's escrow queue (PendingPayment PDAs) and refreshes it every 10 s.
+// Reads the active owner's escrow queue (PendingPayment PDAs) and refreshes it every 10 s.
 import { useCallback, useEffect, useState } from 'react'
-import { DEMO_OWNER } from './config'
+import type { PublicKey } from '@solana/web3.js'
 import { fetchPending, type PendingPayment } from './solana'
 
 export type PendingItem = { address: string; data: PendingPayment }
@@ -14,13 +14,13 @@ export type PendingState = {
 
 const REFRESH_MS = 10_000
 
-export function usePending(): PendingState {
+export function usePending(owner: PublicKey): PendingState {
   const [items, setItems] = useState<PendingItem[]>([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState<string | null>(null)
 
   const refresh = useCallback(() => {
-    fetchPending(DEMO_OWNER)
+    fetchPending(owner)
       .then((all) => {
         // Newest first.
         const sorted = all
@@ -31,9 +31,11 @@ export function usePending(): PendingState {
       })
       .catch((e: unknown) => setError(`Couldn't load the escrow queue: ${String(e)}`))
       .finally(() => setLoading(false))
-  }, [])
+  }, [owner])
 
   useEffect(() => {
+    setLoading(true)
+    setItems([])
     refresh()
     const id = setInterval(refresh, REFRESH_MS)
     return () => clearInterval(id)
