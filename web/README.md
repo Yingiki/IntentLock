@@ -35,3 +35,22 @@ npm run build
   ```bash
   npm run withdraw-demo -- --owner ../relayer/intentlock-demo-owner-v3.json
   ```
+
+## Deploying to Vercel
+
+The Vercel project is not connected to this GitHub repository, so merges to `main` are **not** deployed automatically. Deploy from a local checkout with the Vercel CLI:
+
+```bash
+git checkout main
+git pull origin main
+cd web
+npm install
+npx vercel link     # first time only: pick the existing project, never "Create a new project"
+npx vercel --prod   # builds on Vercel and aliases https://intentlock-demo.vercel.app
+```
+
+- Run the CLI from `web/`: the project builds from that folder (running it from the repo root fails with `vite build` exit code 127).
+- Production values live in **Vercel → Settings → Environment Variables**: `VITE_PROGRAM_ID`, `VITE_SOLANA_RPC_URL`, `VITE_DEMO_OWNER`, `VITE_RELAYER_URL`, `VITE_AGENT_URL`. `VITE_*` values are baked in at build time, so redeploy after changing them.
+- `VITE_DEMO_OWNER` must match the relayer's `demo_owner_pubkey` (`GET /health`); otherwise Approve / Reject in demo mode fail.
+- Never commit the local `.vercel/` folder: it only links your machine to the Vercel project.
+- After deploying, check the site in a private window.
