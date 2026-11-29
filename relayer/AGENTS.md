@@ -1,25 +1,19 @@
-# AGENTS.md — `relayer/` Workspace Rules (Branch: `feat/relayer`)
+# AGENTS.md — `relayer/` Module Rules
 
-## 1. Strict Folder Isolation (Zero Merge Conflicts)
-- **ONLY create, edit, or delete files inside `relayer/`.**
-- **DO NOT** modify root files (`README.md`, `idl.json`, `ProgramID.md`, `programs/`, `programa/`) or sibling workspaces (`agent/`, `web/`).
-- Read shared context from `../ProgramID.md`, `../idl.json`, `./spec.md`, and `./branch_relayer.md`.
+## 1. Scope & Shared Context
+- When working on `feat/relayer`, only modify files inside `relayer/`.
+- Read shared coordinates and wire schemas from `../ProgramID.md`, `../idl.json`, `./spec.md`, and `./README.md`.
 
-## 2. On-Chain Status (Already Deployed!)
-- The Solana Anchor program is **already compiled, deployed, and verified on Devnet** at:
-  `AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`
-- **Do NOT** rewrite or redeploy `lib.rs` in Solana Playground. Your job on this branch is exclusively building the **Relayer Guardian HTTP service** inside `relayer/`.
+## 2. On-Chain Program (Frozen on Devnet)
+- Program ID: `AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT` (do **not** modify `lib.rs` or `idl.json`).
+- Build 8-byte Anchor discriminators directly via `sha256("<namespace>:<name>")[0..8]` and serialize arguments in little-endian format (avoid `anchor-client` crate version conflicts).
 
-## 3. Tech Stack & 30-Minute Fallback Rule
-- **Primary stack:** Rust (`axum`, `tokio`, `tower-http` with permissive CORS, `reqwest`, `serde`, `serde_json`, `solana-client`, `solana-sdk`, `borsh`, `sha2`).
-- **Avoid `anchor-client` crate conflicts:** Build the 8-byte Anchor instruction discriminators directly via `sha256("global:<snake_case_ix_name>")[0..8]` and serialize arguments in little-endian / Borsh format (exact byte layout is in `./spec.md`).
-- **30-minute fallback rule:** If Rust Solana crate versions stall compilation for more than two attempts / 30 minutes, switch cleanly inside `relayer/` to Node.js + TypeScript (`hono` + `@solana/web3.js` + `"@coral-xyz/anchor": "0.29.0"` exact, without `^`), preserving the **exact same port (`8080`) and JSON HTTP contract**.
+## 3. Tech Stack & Endpoints (`PORT=8080`)
+- Rust (`axum`, `tokio`, `tower-http` permissive CORS, `reqwest` with `rustls-tls`, `serde`, `solana-sdk`, `borsh`, `sha2`).
+- Core endpoints: `GET /health`, `GET /policy/{owner_pubkey}`, `POST /pay`, `POST /approve`, `POST /reject`, `GET /events`, `GET /metrics`.
+- `BisonSemanticEvaluator` routes `*bison*` models to OpenRouter's calibrated Decisions API (`https://openrouter.ai/api/alpha/decisions`) with deterministic anti-obfuscation fallback.
 
 ## 4. Security & Secrets
-- Store configuration in `relayer/.env` (never committed) and provide a tracked `relayer/.env.example`.
-- **NEVER** commit `guardian*.json`, `*keypair*.json`, or `OPENROUTER_API_KEY`.
-- Support loading the Guardian keypair from either `GUARDIAN_KEYPAIR_PATH` (local JSON file outside git) or `GUARDIAN_SECRET_KEY_BASE58` / JSON array env var (for Railway/Render/Fly.io deployment).
-
-## 5. Required Verification Before Merging
-1. `GET http://localhost:8080/health` returns `200 OK` with `program_id` and `guardian_pubkey`.
-2. `POST http://localhost:8080/pay` handles all 3 IntentLock outcomes (`executed`, `blocked_onchain`, `escrowed`) with CORS headers enabled for `http://localhost:5173` and `*.vercel.app`.
+- Store local secrets in `relayer/.env` (never committed) and keep `relayer/.env.example` up to date.
+- **NEVER** commit `guardian*.json`, `intentlock-*.json`, `*keypair*.json`, or `OPENROUTER_API_KEY`.
+- Keypairs load from `GUARDIAN_SECRET_KEY_BASE58` / `GUARDIAN_KEYPAIR_PATH` and optional `DEMO_OWNER_SECRET_KEY_BASE58` / `DEMO_OWNER_KEYPAIR_PATH` (defaulting to the Guardian keypair if unset).

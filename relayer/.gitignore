@@ -4,6 +4,6 @@
 !.env.example
 intentlock-guardian.json
 intentlock-demo-owner-v2.json
+intentlock-demo-owner-v3.json
 intentlock-*.json
 *.json
-!idl.json

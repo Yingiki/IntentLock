@@ -4,6 +4,7 @@
 !.env.example
 *keypair*.json
 guardian*.json
+intentlock-*.json
 *-wallet.json
 id.json
 

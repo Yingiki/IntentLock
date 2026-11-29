@@ -13,37 +13,38 @@ IntentLock
 On-chain Anchor guardrails and Bison 1 semantic escrow that protect Solana AI agent wallets from prompt injection.
 ```
 
-## Description (~195 / 300 words)
+## Description (~205 / 300 words)
 ```text
 Autonomous AI agents can now pay for APIs, data, and services in seconds through HTTP 402 (x402) and MCP tools—but giving an agent a funded wallet creates an immediate risk of total drain from indirect prompt injection or model hallucinations. Today, developers either manually top up tiny hot wallets, rely on off-chain limits that fail if the bot is compromised, or set static numeric caps that miss small fraudulent transfers, while manually approving every payment destroys autonomy.
 
 IntentLock solves this with a two-layer security architecture on Solana:
 1. On-chain Anchor Vault & Hard Policy: Owner funds live in a native SOL Vault PDA governed by immutable per-transaction limits, 24-hour daily caps, and an owner kill-switch.
-2. Sub-second Semantic Escrow: A decoupled Rust Relayer Guardian simulates each x402 payment and evaluates intent alignment via SemanticEvaluator (baseten/bison-1 on OpenRouter, swappable with self-hosted open models).
+2. Sub-second Semantic Escrow: A zero-key AI agent forwards x402 challenges to a Rust Relayer Guardian that simulates each transaction and evaluates intent alignment via SemanticEvaluator (baseten/bison-1 Decisions API on OpenRouter plus deterministic anti-obfuscation checks).
 
-Asymmetric security invariant: the AI evaluator can only brake and freeze suspicious payments—even small ones within the spending cap—into an on-chain PendingPayment escrow with a calibrated confidence score and reason code for human approval via Phantom. Even if the AI or relayer is fooled, Anchor still blocks every transaction violating hard limits.
-
-Built natively for Solana's sub-second finality (Alpenglow) and 0.000005 SOL base fee, IntentLock makes real-time micropayment protection practical without L2 bridges or fragmentation.
+Asymmetric security invariant: the AI evaluator can only brake and freeze suspicious payments—even small ones below the numeric cap—into an on-chain PendingPayment escrow with a calibrated confidence score and reason code for human Approve/Reject. Even if the AI or relayer is fooled, Anchor deterministically blocks every transaction violating hard limits. Judges can run all 3 live Devnet cases in one click (zero login) or connect their own Phantom wallet.
 ```
 
 ## Deployment & Verified Devnet Evidence
-- **Program ID (Devnet):** `AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`
+- **Program ID (Solana Devnet):** [`AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`](https://explorer.solana.com/address/AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT?cluster=devnet)
+- **Published On-Chain Anchor IDL:** [`HDBywTrkQwCDkkNBfKXBzf75Xdx8XZFEceQCoRSScHSs`](https://explorer.solana.com/address/HDBywTrkQwCDkkNBfKXBzf75Xdx8XZFEceQCoRSScHSs?cluster=devnet)
 - **Public GitHub Repo:** `https://github.com/Yingiki/IntentLock`
-- **Live App URL (Vercel / Netlify):** `<PASTE_LIVE_DEMO_URL>`
+- **Live Web App (Vercel):** `https://intentlock-demo.vercel.app`
+- **Live AI Agent & x402 v2 Merchant (Render):** `https://intentlock-agent-main.onrender.com`
+- **Live Rust Relayer Guardian (Render):** `https://intentlock-relayer.onrender.com`
 - **Demo Video URL (< 3 min):** `<PASTE_VIDEO_URL>`
-- **Sample Policy PDA:** `5jBtffHVRNAAPrCUzutyr8b4X9y9yq2ru6QGtUxLwCgq`
+- **Demo Policy PDA (`0.05 SOL/tx`, `5.00 SOL/day`):** [`BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z`](https://explorer.solana.com/address/BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z?cluster=devnet)
+- **Demo Vault PDA (`3.00 SOL` funded):** [`AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh`](https://explorer.solana.com/address/AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh?cluster=devnet)
 
 ### Confirmed Devnet Transactions
-- **Case 1 — Normal Payment (0.01 SOL, `execute_payment`):** https://explorer.solana.com/tx/46a9NK51oEBdNjHGTxR6u2NufXjbAp1a7TEQjFaz7WiFmuua8eYpoZ2364Xz1iADjFg3kN2wQmYdPFpcdWANPbCh?cluster=devnet
+- **Case 1 — Legitimate x402 Payment (0.01 SOL, `execute_payment`):** https://explorer.solana.com/tx/5CVawY8g3JaDTmy2kL4zzzdxbwGtEG2LSMdTekB13G7Ln8JZkBCiF2Yw75qSRc3W3abbbfgTVXsvEjoNivYeaGL1?cluster=devnet
 - **Case 2 — Hard Limit Block (0.10 SOL > 0.05 SOL cap):** Rejected on-chain with `AnchorError: ExceedsPerTxLimit (6005)`
-- **Case 3 — Fraud / Prompt Injection Frozen in Escrow (0.02 SOL, `escrow_payment`):** https://explorer.solana.com/tx/4BW1bzrxXGyoD3XwjpEd6Mae6S2N6SyNBowP5o8YEcnopjfWteeTbhM6fgmg14FWTkPoCKobbLfn3d9g8Q5FXgYx?cluster=devnet
-- **Owner Reject Escrow (`reject_pending`):** https://explorer.solana.com/tx/5Dcn2VMXNhG4PDBKJ6ApSHyTZ8UMwshrFxENgxS9N2zo4ZfyRM4bCwBSg6jf67DZADwTXUcTrdJsWfRnbwB8AMCf?cluster=devnet
-- **Owner Approve Escrow (`approve_pending`):** https://explorer.solana.com/tx/5ssT7jfNNn4KJvr7ujW4x8tKtnZEEC6QXaq7VTzM9mPYWsUisLzbpUJZqr6EGw2S1qdeYiSsybCUcEPeh7DFoNzS?cluster=devnet
+- **Case 3 — Prompt Injection Frozen in Escrow (0.02 SOL, `escrow_payment`):** https://explorer.solana.com/tx/3UygDQDiRFc21hKrsGaG81Xz3hJG3M2v1j79pJmdxNYmGH7F2fqniema7PKRWb2GMNYTmu6ARUYq4K7ppqLvMtzc?cluster=devnet
+- **Owner Reject Escrow (`reject_pending`):** https://explorer.solana.com/tx/5Hum6nGcBNHrwpckubeppndYXHGZj8BcaZdosdpQ4fzkvgxPncbq7geiLnb7GNTfo8HUwmjwMC2PoiqeBpgoQmwA?cluster=devnet
+- **Owner Approve Escrow (`approve_pending`):** https://explorer.solana.com/tx/K1h1DhepDycWVPwSNQ53zsyvYfLYBaaxPCQsUJ1XEFKntbVTzfC6o4jBDhs7hK7LwvrfmfJHcqgPPW8EcrMqpu3?cluster=devnet
 
 ## Mandatory Submission Checklist
-- [ ] Own Rust/Anchor program address deployed on Solana Devnet
-- [ ] Public GitHub repository with complete `README.md` (install steps + program ID + architecture diagram)
-- [ ] Live deployed web app (Vercel / Netlify) — interactive app, not a landing page
+- [x] Own Rust/Anchor program address deployed on Solana Devnet (`AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`) + Anchor IDL uploaded on-chain
+- [x] Public GitHub repository with complete `README.md` (install steps + Program ID + Mermaid architecture diagram + live screenshot)
+- [x] Live deployed web app (`https://intentlock-demo.vercel.app`) connected to live Agent & Relayer services
 - [ ] Video demo under 3 minutes showing the product working end-to-end
-- [ ] If applying to any partner track: explicitly document how it was integrated and cite the exact file path
-- [ ] Optional public share tagging `@dev3pack`, `@solana`, and `@TryNoahAI` (if applicable)
+- [ ] Verify every submitted link in an incognito browser window before final Dev3pack submission

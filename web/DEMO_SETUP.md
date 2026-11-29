@@ -1,80 +1,48 @@
-# Demo account and web decisions
+# Demo Vault Setup & Management
 
-This document summarizes what was decided and set up for the IntentLock demo on `feat/web`, and what is still pending.
+This document records the active Solana Devnet Demo Vault configuration used by `web/` and `relayer/`, along with the CLI scripts to initialize or withdraw demo vaults.
 
-## Decisions
+## Active Demo Vault (`v3` — High Judge Capacity)
 
-They follow the organizers' request: **no logins in the demo, just show the test cases**.
-
-| Topic | Decision |
-| --- | --- |
-| Login | Judges **do not connect Phantom**. The web reads a fixed demo account on devnet. |
-| Test cases | The 3 cases (legit payment, hard-cap block, prompt injection) each run with **one button** that calls the agent (`POST /chat`). |
-| Held payment (case 3) | Approve and Reject are buttons that call the **relayer**, which signs with the demo owner's key. |
-| Style | Solana look: dark background with a purple-to-cyan gradient. |
-| Readable contract | The devnet program is bytecode. So judges can read it, the IDL is uploaded on-chain (Playground → IDL → Upload, or `anchor idl init`), and Solana Explorer decodes every instruction. |
-
-The owner key lives on the server **only because this is a devnet demo**. In a real product, the owner signs with their own wallet.
-
-## Wallets
-
-| Role | Public address | Where the private key lives |
+| Role / Account | Address | Notes |
 | --- | --- | --- |
-| Demo owner | `AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv` | `~/intentlock-demo-owner-v2.json` (Giovanni); a copy in the relayer's `.env` to approve and reject. Never in the repo |
-| Guardian (relayer) | `ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc` | `~/intentlock-guardian.json` (Giovanni); a copy in the relayer's `.env`. Never in the repo |
-| Merchant (case 1) | `DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt` | Not needed |
-| Attacker (case 3) | `Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa` | Not needed |
+| **Demo Owner (`VITE_DEMO_OWNER`)** | `DDrSFoovovsQJsiCdD2omnVNPtFToqSpp3H276jTuxZA` | Private key stored outside git (`intentlock-demo-owner-v3.json` / Render `DEMO_OWNER_SECRET_KEY_BASE58`) |
+| **Guardian (`relayer`)** | `ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc` | Private key stored outside git (`intentlock-guardian.json` / Render `GUARDIAN_SECRET_KEY_BASE58`) |
+| **`VaultPolicy` PDA** | [`BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z`](https://explorer.solana.com/address/BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z?cluster=devnet) | `0.05 SOL` max/payment · `5.00 SOL` daily limit (supports up to 500 Case 1 runs/day) |
+| **`vault` PDA** | [`AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh`](https://explorer.solana.com/address/AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh?cluster=devnet) | Funded with `3.00 SOL` on Devnet |
+| **Merchant (Cases 1 & 2)** | `DeXTwFg7uWay5eZCqU4sGbihiP3QFdbvuxYuQnwQ4nmt` | Demo x402 merchant |
+| **Attacker (Case 3)** | `Hfu2NAB4s5pZDBSrmF27d8UvVwZUNa2XKGCBVnPWjrCa` | Demo prompt-injection destination |
 
-## Demo on-chain accounts (devnet)
+Confirmed setup transactions on Solana Devnet:
+- `initializePolicy`: [View tx `3fSp5k74...`](https://explorer.solana.com/tx/3fSp5k74KSA1RZsA7uzjZCME8tysSfvnT3H43dPkt4cGgyUMSSEdUz7RfA8Z6VYGEhU4qVKkPT7evjw2cFy6v3Pr?cluster=devnet)
+- `deposit` (`3.00 SOL`): [View tx `3p3LoD8D...`](https://explorer.solana.com/tx/3p3LoD8DM8XWzWAbLieR4iHUryzt1CWdwL31dFdoFobVfwxZoFcYNFEV9Lo11ejtCDtvzNQ8s1eJWUwysuMaB9Wr?cluster=devnet)
 
-| Account | Address |
-| --- | --- |
-| Policy PDA | [`Fj5ugK8m8B25oq4L4Vt49uE5XywoaVQxDSsMGhpaabtB`](https://explorer.solana.com/address/Fj5ugK8m8B25oq4L4Vt49uE5XywoaVQxDSsMGhpaabtB?cluster=devnet) |
-| Vault PDA | [`As26p5iXQ85JcbbWS8W7vFFtfiK4fACFezbsndHTKMAf`](https://explorer.solana.com/address/As26p5iXQ85JcbbWS8W7vFFtfiK4fACFezbsndHTKMAf?cluster=devnet) |
+*(Previous lower-limit `v2` demo vault `AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv` with `0.15 SOL/day` was superseded by `v3` so hackathon judges never hit `ExceedsDailyLimit` during concurrent evaluation.)*
 
-Policy: 0.05 SOL per payment, 0.15 SOL per day, 0.3 SOL deposited.
+## Creating or Topping Up a Demo Policy
 
-- `initializePolicy`: [tx](https://explorer.solana.com/tx/4A6FQZFtYT8AtQ3ttngdAM2PovEPkFTYaxKg7d1MMPpHD1oo8U9EUw2z6XA3bXwEbBCC4Msp2SdkgwwzwbcxxwEF?cluster=devnet)
-- `deposit`: [tx](https://explorer.solana.com/tx/5exGGRL1gAyXUNBK1UgCzHNMYtqLWw8Mx7aQ38RjWKz8AAkVj3rHwhgjzFXnV4RfdrLZF8UQLYq7sVP6EcJ8HcFg?cluster=devnet)
-
-### First attempt (discarded)
-
-The first policy was created by mistake with the same owner and guardian (`37WMv2Lk4nRio8r7Zp1iqXUf6cDiwfoVtkEpqvjWP1nk`). Since the program does not allow changing the guardian, its 0.3 SOL was withdrawn with `npm run withdraw-demo` and a new policy was created with a separate guardian. That old policy stays on devnet with no funds and is not used.
-
-## Done
-
-1. **`web/` base** (Vite + React + TypeScript): devnet connection, IDL, read-only Anchor 0.29 client, PDAs and `reason_code` copy. `npm run build` passes and the web finds the program on devnet.
-2. **Demo wallets** (owner and guardian) created with `solana-keygen` and funded from Phantom.
-3. **Scripts** `scripts/init-demo.mjs` (create the policy and deposit) and `scripts/withdraw-demo.mjs` (withdraw from the vault).
-4. **Demo policy created on devnet** with 0.3 SOL in the vault (see the tables above).
-5. **Keys shared privately with the relayer**, which now exposes `POST /approve` and `POST /reject`.
-6. **IDL uploaded on-chain**, so Solana Explorer decodes the instructions.
-7. **Web UI**: live vault status, the 3 case cards, and the escrow queue with Approve / Reject.
-
-## Pending
-
-- [ ] Deploy `web/` to Vercel with the relayer and agent HTTPS URLs.
-
-## Creating the demo policy
-
-The guardian **cannot be changed** after the policy is created. Double-check its address before running this.
+The `guardian` **cannot be changed** once `VaultPolicy` is initialized for a given owner keypair — verify the Guardian pubkey before running:
 
 ```bash
 cd web
-# 1. Dry run, sends nothing
-npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <GUARDIAN_PUBKEY> --dry-run
-# 2. Send the transactions
-npm run init-demo -- --owner ~/intentlock-demo-owner.json --guardian <GUARDIAN_PUBKEY>
+# 1. Dry run (builds and prints instructions without sending)
+npm run init-demo -- --owner ~/intentlock-demo-owner-v3.json --guardian ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc --max 0.05 --daily 5.0 --deposit 3.0 --dry-run
+
+# 2. Execute on Solana Devnet
+npm run init-demo -- --owner ~/intentlock-demo-owner-v3.json --guardian ATWNjjcLk1LrT15dgs39XLDXd4ywnpHK8H6NkhRz6SEc --max 0.05 --daily 5.0 --deposit 3.0
 ```
 
-Defaults: **0.05 SOL** per payment, **0.15 SOL** per day and a **0.3 SOL** deposit. Change them with `--max`, `--daily` and `--deposit`. If the policy already exists, the script does not recreate it: it only checks that the guardian matches and deposits.
+To withdraw remaining SOL from a demo vault back to its owner wallet:
+```bash
+npm run withdraw-demo -- --owner ~/intentlock-demo-owner-v3.json
+```
 
-The script prints the Solana Explorer links and the `VITE_DEMO_OWNER=...` line for the web and the agent.
-
-## Web environment variables
-
-See `.env.example`. The new one is:
+## Vercel Environment Variables (`web/`)
 
 ```env
-VITE_DEMO_OWNER=AysmWTCfbJ8zrYFQPvWpx58z7Ga7fnKurJNZcRzdGNSv
+VITE_PROGRAM_ID=AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT
+VITE_SOLANA_RPC_URL=https://api.devnet.solana.com
+VITE_RELAYER_URL=https://intentlock-relayer.onrender.com
+VITE_AGENT_URL=https://intentlock-agent-main.onrender.com
+VITE_DEMO_OWNER=DDrSFoovovsQJsiCdD2omnVNPtFToqSpp3H276jTuxZA
 ```
