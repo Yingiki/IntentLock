@@ -132,5 +132,5 @@ npm run dev
 ## Team
 Built in Chile for the **Dev3pack Global Hackathon on Solana**:
 - **Pascal** — Anchor Program & Rust Relayer Guardian (`programs/intentlock/`, `relayer/`)
-- **Nicolás** — AI Agent Runner & x402 v2 Merchant Verification (`agent/`)
+- **Nikolas** — AI Agent Runner & x402 v2 Merchant Verification (`agent/`)
 - **Giovanni** — React 19 Security Console & Dual Demo/Phantom Flows (`web/`)

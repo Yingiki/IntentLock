@@ -25,7 +25,7 @@ const opt = (name, fallback) => {
 }
 const ownerPath = opt('owner')?.replace(/^~/, homedir())
 if (!ownerPath) {
-  console.error('Falta --owner <archivo.json>.')
+  console.error('Missing --owner <file.json>.')
   process.exit(1)
 }
 

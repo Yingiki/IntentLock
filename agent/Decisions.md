@@ -89,7 +89,7 @@ Choose **TypeScript with Hono (`hono`, `@hono/node-server`, `zod`, `@solana/web3
 
 ## Special Section for Jev: Mentors' Recommendation on Contract Bytecode Reversal / Reading Deployed Contracts
 
-> **Mentor Quote:** *"El contrato queda en un bytecode, tenemos que revertirlo para leer el contrato de alguna forma"*
+> **Mentor Quote (translated from Spanish):** *"The contract is stored as bytecode; we need to reverse or decode it somehow to read the contract."*
 
 ### 1. Technical Context on Solana (Why Mentors Raised This)
 When an Anchor/Rust program is deployed on Solana Devnet (`AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`), Solana does **not** store the Rust source code on-chain. Instead, the `BPFLoaderUpgradeable` stores compiled **sBPF (eBPF) ELF binary bytecode** inside a linked **ProgramData** account. Because an autonomous AI agent (or security auditor / judge) only sees a `Program ID` on-chain, anyone wanting to *verify* or *understand* what a deployed contract actually executes must bridge the gap between raw on-chain bytecode and human/AI-readable semantics.

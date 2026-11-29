@@ -13,7 +13,7 @@
 **Visual:** Open `https://intentlock-demo.vercel.app` showing the live Devnet Vault telemetry bar and the 3 scenario cards.
 
 **Narration:**
-> "Hi, we're Pascal, Nicolás, and Giovanni from Chile, and this is **IntentLock** — on-chain guardrails and sub-second semantic escrow for AI agent wallets on Solana. Today, agents can pay APIs automatically via HTTP 402, but a single prompt injection can drain a hot wallet before any human reacts. Static numeric caps miss small fraudulent transfers, while manually approving every payment kills autonomy."
+> "Hi, we're Pascal, Nikolas, and Giovanni from Chile, and this is **IntentLock** — on-chain guardrails and sub-second semantic escrow for AI agent wallets on Solana. Today, agents can pay APIs automatically via HTTP 402, but a single prompt injection can drain a hot wallet before any human reacts. Static numeric caps miss small fraudulent transfers, while manually approving every payment kills autonomy."
 
 ---
 

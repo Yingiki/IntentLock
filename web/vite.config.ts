@@ -4,6 +4,6 @@ import { defineConfig } from 'vite'
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
-  // web3.js y Anchor esperan `global` de Node en el navegador.
+  // web3.js and Anchor expect Node's `global` in the browser.
   define: { global: 'globalThis' },
 })

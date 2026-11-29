@@ -25,7 +25,7 @@ const idl = JSON.parse(readFileSync(new URL('../src/idl.json', import.meta.url),
 const PROGRAM_ID = new PublicKey('AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT')
 const LAMPORTS_PER_SOL = 1_000_000_000
 
-// ---------- argumentos ----------
+// ---------- arguments ----------
 const args = process.argv.slice(2)
 const opt = (name, fallback) => {
   const i = args.indexOf(`--${name}`)

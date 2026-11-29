@@ -2,7 +2,7 @@
 
 All modules (`programs/intentlock`, `relayer/`, `agent/`, and `web/`) are merged on `main` and deployed live on **Solana Devnet**, **Render**, and **Vercel**.
 
-Team: **Pascal** (`relayer/` + Anchor program), **Nicolás** (`agent/`), and **Giovanni** (`web/`).
+Team: **Pascal** (`relayer/` + Anchor program), **Nikolas** (`agent/`), and **Giovanni** (`web/`).
 
 ## 1. Key Product & Architecture Decisions
 
