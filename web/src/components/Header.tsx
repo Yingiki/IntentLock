@@ -1,10 +1,12 @@
-import { DEMO_OWNER, PROGRAM_ID, explorerAddress } from '../config'
+import { PROGRAM_ID, explorerAddress } from '../config'
+import { useOwner } from '../owner'
 import { vaultPda } from '../solana'
 
 const short = (s: string) => `${s.slice(0, 4)}…${s.slice(-4)}`
 
 export function Header() {
-  const vault = vaultPda(DEMO_OWNER).toBase58()
+  const { mode, owner } = useOwner()
+  const vault = vaultPda(owner).toBase58()
   return (
     <header className="header">
       <div className="brand">
@@ -16,7 +18,7 @@ export function Header() {
       </p>
       <div className="header-links">
         <a href={explorerAddress(vault)} target="_blank" rel="noreferrer" className="mono">
-          Demo vault {short(vault)} ↗
+          {mode === 'wallet' ? 'Your vault' : 'Demo vault'} {short(vault)} ↗
         </a>
         <a href={explorerAddress(PROGRAM_ID.toBase58())} target="_blank" rel="noreferrer" className="mono">
           Program {short(PROGRAM_ID.toBase58())} ↗

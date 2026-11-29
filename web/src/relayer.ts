@@ -43,3 +43,17 @@ export async function resolvePending(action: ResolveAction, pendingPda: string):
   }
   return (await res.json()) as ResolveResponse
 }
+
+/** The relayer's guardian public key (GET /health), used when a visitor creates their own policy. */
+export async function fetchGuardian(): Promise<string> {
+  let res: Response
+  try {
+    res = await fetch(`${RELAYER_URL}/health`)
+  } catch {
+    throw new RelayerOfflineError('Relayer offline')
+  }
+  if (!res.ok) throw new Error(`Relayer returned HTTP ${res.status}`)
+  const body = (await res.json()) as { guardian_pubkey?: string }
+  if (!body.guardian_pubkey) throw new Error('The relayer did not report a guardian key.')
+  return body.guardian_pubkey
+}

@@ -1,13 +1,17 @@
 import { Cases } from './components/Cases'
 import { EscrowQueue } from './components/EscrowQueue'
 import { Header } from './components/Header'
+import { SetupVault } from './components/SetupVault'
 import { VaultStatus } from './components/VaultStatus'
+import { WalletBar } from './components/WalletBar'
+import { OwnerProvider, useOwner } from './owner'
 import { usePending } from './usePending'
 import { useVault } from './useVault'
 
-export default function App() {
-  const vault = useVault()
-  const pending = usePending()
+function Console() {
+  const { mode, owner } = useOwner()
+  const vault = useVault(owner)
+  const pending = usePending(owner)
 
   // After running a case or resolving an escrow, refresh both the vault and the queue.
   const refreshAll = () => {
@@ -15,12 +19,30 @@ export default function App() {
     pending.refresh()
   }
 
+  // A connected wallet without a policy first creates its own guarded vault.
+  const needsSetup = mode === 'wallet' && !vault.loading && !vault.error && !vault.policy
+
   return (
     <div className="page">
       <Header />
-      <VaultStatus vault={vault} />
-      <Cases onFinished={refreshAll} />
-      <EscrowQueue pending={pending} onResolved={vault.refresh} />
+      <WalletBar vault={vault} />
+      {needsSetup ? (
+        <SetupVault onCreated={refreshAll} />
+      ) : (
+        <>
+          <VaultStatus vault={vault} />
+          <Cases onFinished={refreshAll} />
+          <EscrowQueue pending={pending} policy={vault.policy} onResolved={vault.refresh} />
+        </>
+      )}
     </div>
+  )
+}
+
+export default function App() {
+  return (
+    <OwnerProvider>
+      <Console />
+    </OwnerProvider>
   )
 }

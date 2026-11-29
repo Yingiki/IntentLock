@@ -1,9 +1,15 @@
-// Panel 3: escrow queue of held payments, with Approve / Reject through the relayer.
+// Panel 3: escrow queue of held payments.
+// Demo account: Approve / Reject go through the relayer (it holds the demo owner key).
+// Own wallet: the visitor signs Approve / Reject in their own Phantom.
 import { useState } from 'react'
-import { explorerAddress } from '../config'
+import { PublicKey } from '@solana/web3.js'
+import { explorerAddress, explorerTx } from '../config'
+import { useOwner } from '../owner'
+import { approveAsOwner, isUserRejection, rejectAsOwner } from '../ownerActions'
 import { RelayerOfflineError, resolvePending, type ResolveAction, type ResolveResponse } from '../relayer'
 import { REASONS, confidencePct, lamportsToSol } from '../solana'
 import type { PendingState } from '../usePending'
+import type { VaultPolicy } from '../solana'
 
 const short = (addr: string) => `${addr.slice(0, 4)}…${addr.slice(-4)}`
 
@@ -17,7 +23,16 @@ const timeAgo = (unixSeconds: number) => {
 
 type Resolved = ResolveResponse & { amount: string }
 
-export function EscrowQueue({ pending, onResolved }: { pending: PendingState; onResolved: () => void }) {
+export function EscrowQueue({
+  pending,
+  policy,
+  onResolved,
+}: {
+  pending: PendingState
+  policy: VaultPolicy | null
+  onResolved: () => void
+}) {
+  const { mode, owner, phantom } = useOwner()
   const [busy, setBusy] = useState<{ address: string; action: ResolveAction } | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [last, setLast] = useState<Resolved | null>(null)
@@ -26,12 +41,26 @@ export function EscrowQueue({ pending, onResolved }: { pending: PendingState; on
     setBusy({ address, action })
     setError(null)
     try {
-      const res = await resolvePending(action, address)
+      let res: ResolveResponse
+      if (mode === 'wallet') {
+        if (!phantom || !policy) throw new Error('Connect Phantom to resolve payments from your own vault.')
+        const item = pending.items.find((i) => i.address === address)
+        if (!item) throw new Error('This payment is no longer in the queue.')
+        const pda = new PublicKey(address)
+        const sig =
+          action === 'approve'
+            ? await approveAsOwner(phantom, owner, policy, pda, item.data)
+            : await rejectAsOwner(phantom, owner, policy, pda)
+        res = { status: action === 'approve' ? 'approved' : 'rejected', tx_signature: sig, explorer_url: explorerTx(sig) }
+      } else {
+        res = await resolvePending(action, address)
+      }
       setLast({ ...res, amount })
       pending.refresh()
       onResolved()
     } catch (e) {
       if (e instanceof RelayerOfflineError) setError('Relayer offline. Start the relayer service and try again.')
+      else if (isUserRejection(e)) setError('Cancelled in Phantom.')
       else setError(e instanceof Error ? e.message : String(e))
       pending.refresh()
     } finally {
@@ -45,7 +74,8 @@ export function EscrowQueue({ pending, onResolved }: { pending: PendingState; on
         <div>
           <h2 className="escrow-title">Escrow queue</h2>
           <p className="escrow-sub">
-            Payments flagged by Bison-1 stay frozen on-chain until the owner approves or rejects them.
+            Payments flagged by the AI evaluator stay frozen on-chain until the owner approves or rejects them.
+            {mode === 'wallet' ? ' You sign the decision in your own Phantom.' : ''}
           </p>
         </div>
         <span className="badge badge-held">{pending.items.length} held</span>

@@ -1,6 +1,7 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AgentOfflineError, runScenario, type ChatResponse, type Scenario } from '../agent'
 import { explorerTx } from '../config'
+import { useOwner } from '../owner'
 import { confidencePct } from '../solana'
 
 export type CaseDef = {
@@ -28,12 +29,16 @@ type RunState =
   | { kind: 'done'; data: ChatResponse }
 
 export function CaseCard({ def, onFinished }: { def: CaseDef; onFinished: () => void }) {
+  const { owner } = useOwner()
   const [state, setState] = useState<RunState>({ kind: 'idle' })
+
+  // A result belongs to one owner: clear it when switching between the demo and a wallet.
+  useEffect(() => setState({ kind: 'idle' }), [owner])
 
   const run = async () => {
     setState({ kind: 'running' })
     try {
-      const data = await runScenario(def.scenario)
+      const data = await runScenario(def.scenario, owner)
       setState({ kind: 'done', data })
       onFinished()
     } catch (e) {
