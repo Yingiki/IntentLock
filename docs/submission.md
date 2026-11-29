@@ -31,7 +31,7 @@ Asymmetric security invariant: the AI evaluator can only brake and freeze suspic
 - **Live Web App (Vercel):** `https://intentlock-demo.vercel.app`
 - **Live AI Agent & x402 v2 Merchant (Render):** `https://intentlock-agent-main.onrender.com`
 - **Live Rust Relayer Guardian (Render):** `https://intentlock-relayer.onrender.com`
-- **Demo Video URL (< 3 min):** `<PASTE_VIDEO_URL>`
+- **Demo Video URL (< 3 min):** https://www.youtube.com/watch?v=V93OvJ4T4OM
 - **Demo Policy PDA (`0.05 SOL/tx`, `5.00 SOL/day`):** [`BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z`](https://explorer.solana.com/address/BtVjtNZ17MTtHmoDoFaijgSQTgV6HPvwJvygd2w8uz6z?cluster=devnet)
 - **Demo Vault PDA (`3.00 SOL` funded):** [`AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh`](https://explorer.solana.com/address/AgipP73QtQMdcfyiQUxXqxWUyyzrHoWfCUC6zcUQp7wh?cluster=devnet)
 
@@ -46,5 +46,5 @@ Asymmetric security invariant: the AI evaluator can only brake and freeze suspic
 - [x] Own Rust/Anchor program address deployed on Solana Devnet (`AJcZS9TmDeXubyuy9o2dKU5kmXNWtXKWyaDKeJmDVAwT`) + Anchor IDL uploaded on-chain
 - [x] Public GitHub repository with complete `README.md` (install steps + Program ID + Mermaid architecture diagram + live screenshot)
 - [x] Live deployed web app (`https://intentlock-demo.vercel.app`) connected to live Agent & Relayer services
-- [ ] Video demo under 3 minutes showing the product working end-to-end
+- [x] Video demo under 3 minutes showing the product working end-to-end
 - [ ] Verify every submitted link in an incognito browser window before final Dev3pack submission
